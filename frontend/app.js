@@ -304,7 +304,7 @@ async function wsUpload(files){status('Rendering page thumbnails…');const fd=n
    {file_id:f.file_id,file:f.file,page:p.page,thumb:p.thumb,preview:p.preview,
     orientation:p.orientation,rotation:0,key:f.file_id+'-'+p.page+'-'+Math.random()})));
  wsRender()}
-function wsRender(){const area=$('#wsArea');if(!area)return;
+function wsRender(){const area=$('#wsArea');if(!area)return;setTimeout(()=>{if(window.wsSplitPreview)wsSplitPreview()},0);
  const sel=[...WS.selected];
  area.innerHTML=`<div class="panel"><div class="toolbar">
  <button class="btn small alt" onclick="wsSelectAll(true)">Select all</button>
@@ -336,10 +336,19 @@ function wsRender(){const area=$('#wsArea');if(!area)return;
  <label>Output filename</label><input id="wsName" value="output.pdf">
  <button class="btn" onclick="wsExport(false)">Export all pages as shown</button>
  <button class="btn alt" onclick="wsExport(true)">Extract selected only</button>
- <h4>Split into groups</h4>
- <p class="muted">One group per line: <code>Name: 1-3</code> using displayed page numbers.</p>
- <textarea id="wsGroups" rows="3" placeholder="Part 1: 1-3&#10;Part 2: 4-8"></textarea>
- <button class="btn alt" onclick="wsSplit()">Split into named PDFs</button>
+ <h4>✂️ Split — kivabe split hobe select koro</h4>
+ <label><input type="radio" name="splitMode" value="each1" style="width:auto" onchange="wsSplitPreview()"> Proti <b>1 page</b> alada PDF</label><br>
+ <label><input type="radio" name="splitMode" value="everyN" style="width:auto" onchange="wsSplitPreview()"> Proti
+  <input id="splitN" type="number" value="3" min="1" style="width:70px;display:inline" oninput="wsSplitPreview()"> page por por ekta PDF</label><br>
+ <label><input type="radio" name="splitMode" value="selectedOne" style="width:auto" onchange="wsSplitPreview()"> Select kora page gula <b>ekta</b> PDF-e</label><br>
+ <label><input type="radio" name="splitMode" value="selectedEach" style="width:auto" onchange="wsSplitPreview()"> Select kora page gula <b>protteke alada</b> PDF</label><br>
+ <label><input type="radio" name="splitMode" value="afterSelected" style="width:auto" onchange="wsSplitPreview()"> Select kora page-er <b>pore</b> split (2 vag)</label><br>
+ <label><input type="radio" name="splitMode" value="groups" checked style="width:auto" onchange="wsSplitPreview()"> Nijer group baniye split</label>
+ <textarea id="wsGroups" rows="3" placeholder="Part 1: 1-3&#10;Part 2: 4-8" oninput="wsSplitPreview()"></textarea>
+ <div id="splitPreview" class="panel" style="background:#f0f7ff"></div>
+ <label><input type="checkbox" id="splitConfirm" style="width:auto" onchange="document.getElementById('splitBtn').disabled=!this.checked">
+  Output preview dekhechi, ekhon split koro</label><br>
+ <button class="btn" id="splitBtn" disabled onclick="wsSplit()">✂️ Confirm & Split</button>
  <div id="wsResult"></div></div></div></div>`}
 function wsClick(e,key,i){WS.current=i;
  if(WS.selected.has(key))WS.selected.delete(key);else WS.selected.add(key);wsRender()}
@@ -362,17 +371,38 @@ async function wsExport(selectedOnly){const pages=(selectedOnly?WS.pages.filter(
  const d=await api('/api/workspace/export',{method:'POST',headers:{'Content-Type':'application/json'},
   body:JSON.stringify({name:$('#wsName').value,pages})});
  $('#wsResult').innerHTML=`<p class="ok">✅ Exported ${d.pages} pages (verified: ${d.verified}) — <a href="${d.download}">${esc(d.filename)}</a></p>`}
-async function wsSplit(){const lines=$('#wsGroups').value.split('\n').filter(Boolean);const groups=[];
- for(const ln of lines){const[name,range]=ln.split(':');const pages=[];
+function wsSplitGroups(){const mode=document.querySelector('input[name=splitMode]:checked')?.value||'groups';
+ const P=i=>WS.pages[i]; const mk=(name,idxs)=>({name,pages:idxs.filter(i=>P(i)).map(i=>P(i))});
+ if(mode==='each1')return WS.pages.map((p,i)=>mk('page-'+(i+1)+'.pdf',[i]));
+ if(mode==='everyN'){const n=Math.max(1,+document.getElementById('splitN').value||1);const g=[];
+  for(let i=0;i<WS.pages.length;i+=n)g.push(mk(`part-${g.length+1}_pages-${i+1}-${Math.min(i+n,WS.pages.length)}.pdf`,
+   Array.from({length:Math.min(n,WS.pages.length-i)},(_,k)=>i+k)));return g}
+ if(mode==='selectedOne'){const idx=WS.pages.map((p,i)=>WS.selected.has(p.key)?i:-1).filter(i=>i>=0);
+  return idx.length?[mk('selected-pages.pdf',idx)]:[]}
+ if(mode==='selectedEach')return WS.pages.map((p,i)=>WS.selected.has(p.key)?mk('page-'+(i+1)+'.pdf',[i]):null).filter(Boolean);
+ if(mode==='afterSelected'){const idx=WS.pages.findIndex(p=>WS.selected.has(p.key));
+  if(idx<0)return[];return[mk('part-1.pdf',Array.from({length:idx+1},(_,i)=>i)),
+   mk('part-2.pdf',Array.from({length:WS.pages.length-idx-1},(_,i)=>idx+1+i))].filter(g=>g.pages.length)}
+ const groups=[];
+ for(const ln of document.getElementById('wsGroups').value.split('\n').filter(Boolean)){
+  const[name,range]=ln.split(':');const idxs=[];
   (range||'').split(',').forEach(part=>{part=part.trim();
    if(part.includes('-')){const[a,b]=part.split('-').map(Number);
-    for(let i=a;i<=b;i++)if(WS.pages[i-1])pages.push(WS.pages[i-1])}
-   else if(WS.pages[+part-1])pages.push(WS.pages[+part-1])});
-  groups.push({name:(name||'part').trim()+'.pdf',
-   pages:pages.map(p=>({file_id:p.file_id,page:p.page,rotation:p.rotation}))})}
+    for(let i=a;i<=b;i++)idxs.push(i-1)}else if(part)idxs.push(+part-1)});
+  groups.push(mk((name||'part').trim()+'.pdf',idxs))}
+ return groups.filter(g=>g.pages.length)}
+function wsSplitPreview(){const box=document.getElementById('splitPreview');if(!box)return;
+ const g=wsSplitGroups();
+ box.innerHTML='<b>Output preview — '+g.length+' ta PDF hobe:</b>'+
+  (g.length?g.map(x=>`<p>📄 <b>${esc(x.name)}</b> — ${x.pages.length} page (displayed page ${x.pages.map(p=>WS.pages.indexOf(p)+1).join(', ')})</p>`).join('')
+  :'<p class="warn">Age page select koro ba group lekho.</p>')}
+async function wsSplit(){const groups=wsSplitGroups().map(g=>({name:g.name,
+  pages:g.pages.map(p=>({file_id:p.file_id,page:p.page,rotation:p.rotation}))}));
+ if(!groups.length){alert('Age split option select koro');return}
  const d=await api('/api/workspace/split',{method:'POST',headers:{'Content-Type':'application/json'},
   body:JSON.stringify({groups})});
- $('#wsResult').innerHTML=d.outputs.map(o=>`<p class="ok">✅ <a href="${o.download}">${esc(o.filename)}</a> — ${o.pages} pages</p>`).join('')}
+ document.getElementById('wsResult').innerHTML=d.outputs.map(o=>
+  `<p class="ok">✅ <a href="${o.download}">${esc(o.filename)}</a> — ${o.pages} page</p>`).join('')}
 
 go('dashboard');
 
