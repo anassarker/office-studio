@@ -482,9 +482,6 @@ async function aiImprove(pid,iid){status('LLM diye sajachhi…');
  const d=await api(`/api/projects/${pid}/items/${iid}/ai-improve`,{method:'POST'});
  $('#d-'+iid).value=d.description;$('#c-'+iid).value=d.category;await saveItem(pid,iid);
  status('AI sajano hoyeche ('+d.source+') — save hoyeche')}
- const d=await api(`/api/projects/${pid}/items/${iid}/ai-improve`,{method:'POST'});
- $('#d-'+iid).value=d.description;$('#c-'+iid).value=d.category;
- status('AI sajano hoyeche ('+d.source+') — review kore Save korun')}
 function aiPreset(kind){const P={
  free:['free-built-in','https://text.pollinations.ai/openai','openai'],
  gemini:['gemini','https://generativelanguage.googleapis.com/v1beta/openai','gemini-2.0-flash'],
