@@ -162,8 +162,8 @@ def image_file(iid:str):
 
 # ---------- Excel import ----------
 FIELD_HINTS={"name":["item","product","name","description","particular","equipment"],
- "quantity":["qty","quantity","nos","pcs"],"unit":["unit","uom"],
- "specs":["spec","technical","parameter"],"brand":["brand","manufacturer","make"],
+ "quantity":["qty","quantity","nos","pcs","demand"],"unit":["unit","uom"],
+ "specs":["spec","technical","parameter"],"brand":["brand","manufacturer","make","company"],
  "model":["model"],"category":["category","type","group"],"origin":["origin","country"]}
 def detect_mapping(headers):
     mapping={}
@@ -173,6 +173,14 @@ def detect_mapping(headers):
             if field not in mapping and any(x in hl for x in hints): mapping[field]=i
     if "name" not in mapping and headers: mapping["name"]=0
     return mapping
+def find_header_row(rows):
+    best,best_score=0,-1
+    hints=sum(FIELD_HINTS.values(),[])+["sl","mrp","price","rate","amount","total"]
+    for i,r in enumerate(rows[:8]):
+        filled=sum(1 for v in r if str(v).strip())
+        score=sum(1 for v in r if any(h in str(v).lower() for h in hints))*10+filled
+        if score>best_score: best,best_score=i,score
+    return best
 @app.post("/api/excel/preview")
 async def excel_preview(file:UploadFile=File(...)):
     path,name,size=await save_upload(file,"excel")
@@ -184,9 +192,7 @@ async def excel_preview(file:UploadFile=File(...)):
         rows=[[("" if c.value is None else str(c.value)) for c in row] for row in ws.iter_rows()]
         rows=[r for r in rows if any(v.strip() for v in r)]
         # header = first row with >=1 text cell that matches hints or first row
-        header_idx=0
-        for i,r in enumerate(rows[:5]):
-            if any(any(h in v.lower() for h in sum(FIELD_HINTS.values(),[])) for v in r): header_idx=i; break
+        header_idx=find_header_row(rows)
         headers=rows[header_idx] if rows else []
         sheets[ws.title]={"headers":headers,"header_row":header_idx,
             "suggested_mapping":detect_mapping(headers),
@@ -214,9 +220,9 @@ def create_project(req:ProjectCreate):
         ws=wb[src["sheet"]] if src.get("sheet") in wb.sheetnames else wb.active
         rows=[[("" if c.value is None else str(c.value).strip()) for c in row] for row in ws.iter_rows()]
         rows=[r for r in rows if any(r)]
-        headers=rows[0] if rows else []
-        # skip header if mapping points at header names
-        start=1 if any(any(h in v.lower() for h in sum(FIELD_HINTS.values(),[])) for v in headers) else 0
+        hi=find_header_row(rows)
+        headers=rows[hi] if rows else []
+        start=hi+1
         m=src.get("mapping") or detect_mapping(headers)
         for r in rows[start:]:
             def get(f):

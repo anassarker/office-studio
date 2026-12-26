@@ -93,9 +93,15 @@ def generate(project, items, profile, out_path):
         cells=tbl.add_row().cells
         set_cell(cells[0],idx,font=tpl["font"]); set_cell(cells[1],it["name"],font=tpl["font"]); set_cell(cells[2],it.get("category") or "—",font=tpl["font"])
     if tpl.get("layout")!="compact": doc.add_page_break()
-    # Products
+    # Products grouped by category/sheet
+    last_group=None
     for idx,it in enumerate(items):
-        if idx>0 and tpl.get("layout")!="compact": doc.add_page_break()
+        group=it.get("category") or "General"
+        if group!=last_group:
+            if idx>0 and tpl.get("layout")!="compact": doc.add_page_break()
+            doc.add_heading(f"Group: {group}",level=1)
+            last_group=group
+        elif idx>0 and tpl.get("layout")!="compact": doc.add_page_break()
         doc.add_heading(f"{idx+1}. {it['name']}",level=2)
         meta=[(k,it.get(f)) for k,f in [("Category","category"),("Brand","brand"),("Model","model"),
               ("Manufacturer","manufacturer"),("Country of Origin","origin"),("Quantity","quantity"),("Unit","unit")] if it.get(f)]
