@@ -97,3 +97,23 @@ padding:34px;box-shadow:0 24px 60px rgba(11,39,72,.35);margin-bottom:20px;positi
 .hero p{opacity:.92;max-width:640px;line-height:1.6}
 .hero .btn{background:#fff;color:var(--blue)}
 .hero .btn.alt{background:rgba(255,255,255,.16);color:#fff}
+
+/* UI audit fixes 2026-12-26 */
+.ws-layout{align-items:start}
+.thumbs{align-content:start;align-items:start}
+.thumb{align-self:start;height:auto;overflow:hidden}
+.thumb small{word-break:break-word;line-height:1.35}
+.cards{align-items:start}.grid2{align-items:start}
+.panel{overflow-wrap:break-word}
+pre{overflow:auto;max-height:420px;white-space:pre-wrap;word-break:break-word}
+img{max-width:100%}
+@media(max-width:800px){
+ #app{flex-direction:column}
+ #sidebar{display:block;width:100%;height:auto;position:static;padding:12px}
+ #sidebar nav{display:flex;overflow-x:auto;gap:6px;padding-bottom:6px}
+ #sidebar nav button{white-space:nowrap;width:auto}
+ .brand{margin-bottom:8px}
+ main{padding:14px}
+ .hero{padding:22px}
+ .thumbs{grid-template-columns:repeat(auto-fill,minmax(104px,1fr))!important}
+}
