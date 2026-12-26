@@ -516,6 +516,33 @@ def office_download(path:str):
     full=os.path.join(db.STORAGE,"generated",os.path.basename(path))
     if not os.path.exists(full): raise HTTPException(404,"File not found (may have been cleaned)")
     return FileResponse(full,filename=os.path.basename(path).split("_",1)[-1])
+@app.get("/api/export-library")
+def export_library():
+    import base64
+    products=db.rows("SELECT * FROM products")
+    images=[]
+    for im in db.rows("SELECT * FROM product_images"):
+        if os.path.exists(im["stored_path"]):
+            images.append({"filename":im["filename"],"product_name":next((p["name"] for p in products if p["id"]==im["product_id"]),None),
+                "data":base64.b64encode(open(im["stored_path"],"rb").read()).decode()})
+    return {"products":[{k:p[k] for k in ("name","category","description","specs","brand","model","manufacturer","origin")} for p in products],
+            "images":images}
+class ImportLib(BaseModel): products:list=[]; images:list=[]
+@app.post("/api/import-library")
+def import_library(req:ImportLib):
+    import base64
+    with db.transaction():
+        for p in req.products:
+            specs=db.jload(p.get("specs"),[]) if isinstance(p.get("specs"),str) else (p.get("specs") or [])
+            extract.upsert_product(p["name"],p.get("description",""),specs,category=p.get("category",""),
+                brand=p.get("brand",""),model=p.get("model",""),manufacturer=p.get("manufacturer",""),
+                origin=p.get("origin",""),source="browser-backup")
+        for im in req.images:
+            prod=db.row("SELECT id FROM products WHERE name=?",(im.get("product_name"),)) if im.get("product_name") else None
+            try: extract.save_image_bytes(base64.b64decode(im["data"]),im.get("filename","image.png"),
+                    product_id=prod["id"] if prod else None,source="browser-backup")
+            except Exception: pass
+    return {"ok":True,"products":len(req.products),"images":len(req.images)}
 @app.get("/api/history")
 def history():
     return db.rows("SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 100")

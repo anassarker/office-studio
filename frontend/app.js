@@ -70,7 +70,7 @@ async function uploadRefs(files){const list=[...files];
     if(j.status==='done'||j.status==='error'){out[i]=j.result;break}}
   }catch(e){out[i]={file:list[i].name,error:e.message}}
   render()}
- status('Shob catalogue upload complete');setTimeout(VIEWS.references,3000)}
+ status('Shob catalogue upload complete');autoBackup();setTimeout(VIEWS.references,3000)}
 async function delRef(id){if(confirm('Delete this reference profile? Learned products stay.')){await api('/api/references/'+id,{method:'DELETE'});VIEWS.references()}}
 
 let excelState=null;
@@ -700,3 +700,27 @@ function placeSignType(){const name=document.getElementById('signName').value.tr
  ctx.fillText(name,20,90);placeSignImg(cv.toDataURL('image/png'))}
 function placeSignUpload(inp){const r=new FileReader();
  r.onload=()=>placeSignImg(r.result);r.readAsDataURL(inp.files[0])}
+
+/* Auto-backup library to browser (Render free disk is ephemeral) */
+function idb(){return new Promise((res,rej)=>{const r=indexedDB.open('office-studio',1);
+ r.onupgradeneeded=()=>r.result.createObjectStore('kv');
+ r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+async function idbSet(k,v){const db=await idb();return new Promise(res=>{
+ const tx=db.transaction('kv','readwrite');tx.objectStore('kv').put(v,k);tx.oncomplete=res})}
+async function idbGet(k){const db=await idb();return new Promise(res=>{
+ const rq=db.transaction('kv').objectStore('kv').get(k);
+ rq.onsuccess=()=>res(rq.result);rq.onerror=()=>res(null)})}
+async function autoBackup(){try{const d=await api('/api/export-library');
+ if(d.products.length)await idbSet('library',d)}catch(e){}}
+async function autoRestore(){try{
+ const backup=await idbGet('library');if(!backup||!backup.products?.length)return;
+ const dash=await api('/api/dashboard');
+ if(dash.products<backup.products.length){
+  status('💾 Browser backup theke item/chhobi restore hochhe…');
+  await api('/api/import-library',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify(backup)});
+  status('✅ '+backup.products.length+' item + '+backup.images.length+' chhobi restore hoyeche');
+  if(current==='dashboard')VIEWS.dashboard()}
+}catch(e){}}
+setTimeout(autoRestore,1500);
+setInterval(autoBackup,60000);
