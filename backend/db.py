@@ -36,6 +36,8 @@ def init():
     c=conn(); c.execute("PRAGMA journal_mode=WAL"); c.executescript(SCHEMA)
     c.execute("INSERT OR IGNORE INTO ai_config(id) VALUES(1)"); c.commit(); c.close()
 def rows(sql,args=()):
+    if getattr(_local,"conn",None) is not None:
+        return [dict(x) for x in _local.conn.execute(sql,args)]
     c=conn(); r=[dict(x) for x in c.execute(sql,args)]; c.close(); return r
 def row(sql,args=()):
     r=rows(sql,args); return r[0] if r else None
