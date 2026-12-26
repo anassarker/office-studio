@@ -22,20 +22,28 @@ def save_image_bytes(data, filename, product_id=None, source=""):
         (iid,product_id,filename,path,source,w,hh,h,db.now()))
     return db.row("SELECT * FROM product_images WHERE id=?",(iid,))
 
+_CACHE={"products":None,"aliases":None}
+def _cache():
+    if _CACHE["products"] is None:
+        _CACHE["products"]=db.rows("SELECT * FROM products")
+        _CACHE["aliases"]=db.rows("SELECT * FROM product_aliases")
+    return _CACHE["products"],_CACHE["aliases"]
 def upsert_product(name, description="", specs=None, category="", brand="", model="",
                    manufacturer="", origin="", source="", verified=0, image_id=None):
     name=(name or "").strip()
     if len(name)<3: return None
     norm=normalize(name)
-    existing=db.row("SELECT * FROM products WHERE normalized=?",(norm,))
+    products,aliases=_cache()
+    existing=next((p for p in products if p["normalized"]==norm),None)
     if not existing:
-        # alias check
-        al=db.row("SELECT product_id FROM product_aliases WHERE normalized=?",(norm,))
-        if al: existing=db.row("SELECT * FROM products WHERE id=?",(al["product_id"],))
+        al=next((a for a in aliases if a["normalized"]==norm),None)
+        if al: existing=next((p for p in products if p["id"]==al["product_id"]),None)
     if not existing:
-        # strong fuzzy match -> same product, record this name as alias (no duplicates)
         from matching import best_match
-        cand,sc,lv=best_match(name,db.rows("SELECT * FROM products"),db.rows("SELECT * FROM product_aliases"))
+        # only candidates sharing a token (fast)
+        toks=set(norm.split())
+        cand_list=[p for p in products if toks & set(p["normalized"].split())]
+        cand,sc,lv=best_match(name,cand_list,aliases)
         if cand and sc>=0.85: existing=cand
     specs=specs or []
     if existing:
@@ -55,7 +63,9 @@ def upsert_product(name, description="", specs=None, category="", brand="", mode
                 (upd["description"],upd["category"],upd["specs"] if isinstance(upd["specs"],str) else json.dumps(upd["specs"]),
                  upd["brand"],upd["model"],upd["manufacturer"],upd["origin"],db.now(),existing["id"]))
         if normalize(name)!=existing["normalized"]:
-            try: db.execute("INSERT INTO product_aliases VALUES(?,?,?,?)",(db.uid(),existing["id"],name,norm))
+            try:
+                db.execute("INSERT INTO product_aliases VALUES(?,?,?,?)",(db.uid(),existing["id"],name,norm))
+                _CACHE["aliases"].append({"product_id":existing["id"],"alias":name,"normalized":norm})
             except Exception: pass
         pid=existing["id"]
     else:
@@ -64,6 +74,9 @@ def upsert_product(name, description="", specs=None, category="", brand="", mode
             (pid,name,norm,category,description,json.dumps(specs),manufacturer,brand,model,origin,verified,source,db.now(),db.now()))
         db.execute("INSERT INTO product_versions VALUES(?,?,?,?,?,?)",
             (db.uid(),pid,1,json.dumps({"name":name,"description":description,"specs":specs}),f"Created from {source}",db.now()))
+        _CACHE["products"].append({"id":pid,"name":name,"normalized":norm,"category":category,
+            "description":description,"specs":json.dumps(specs),"manufacturer":manufacturer,
+            "brand":brand,"model":model,"origin":origin})
     if image_id:
         db.execute("UPDATE product_images SET product_id=? WHERE id=? AND (product_id IS NULL OR product_id='')",(pid,image_id))
     return db.row("SELECT * FROM products WHERE id=?",(pid,))
