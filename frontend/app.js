@@ -593,7 +593,13 @@ function restoreAutosave(pid){
   if(n)status('💾 Autosave theke '+n+' ta edit restore hoyeche')}catch(_){}}
 
 function openSignPad(start,base){
- modal(`<h3>✍️ Sign koro</h3>
+ const saved=JSON.parse(localStorage.getItem('os_signs')||'[]');
+ modal(`<h3>✍️ Sign</h3>
+ ${saved.length?`<p class="muted">Save kora sign — click korlei bosbe:</p>
+ <div style="display:flex;gap:8px;flex-wrap:wrap">${saved.map((sg,i)=>
+  `<span style="border:1px solid #cbd5e1;border-radius:8px;padding:4px;background:#fff">
+   <img src="${sg}" style="height:44px;cursor:pointer" onclick="placeSignImg(JSON.parse(localStorage.getItem('os_signs'))[${i}])">
+   <button class="btn small danger" onclick="delSign(${i})">✕</button></span>`).join('')}</div>`:''}
  <p class="muted">1) Haate eke sign koro, ba 2) nam type koro, ba 3) sign-er chhobi upload koro.</p>
  <canvas id="signPad" width="520" height="170" style="border:2px dashed #94a3b8;border-radius:10px;background:#fff;width:100%;touch-action:none"></canvas>
  <p><button class="btn small alt" onclick="document.getElementById('signPad').getContext('2d').clearRect(0,0,520,170)">Muche felo</button>
@@ -609,7 +615,11 @@ function openSignPad(start,base){
  cv.onpointerdown=e=>{dn=true;const[x,y]=pos(e);ctx.beginPath();ctx.moveTo(x,y)};
  cv.onpointermove=e=>{if(!dn)return;const[x,y]=pos(e);ctx.lineTo(x,y);ctx.stroke()};
  cv.onpointerup=()=>dn=false}
+function delSign(i){const a=JSON.parse(localStorage.getItem('os_signs')||'[]');a.splice(i,1);
+ localStorage.setItem('os_signs',JSON.stringify(a));openSignPad(window._signAt.start,window._signAt.base)}
 function placeSignImg(dataUrl){const{start,base}=window._signAt;
+ try{const a=JSON.parse(localStorage.getItem('os_signs')||'[]');
+  if(!a.includes(dataUrl)){a.unshift(dataUrl);localStorage.setItem('os_signs',JSON.stringify(a.slice(0,6)))}}catch(e){}
  window._ann.push({...base,type:'image',x:start[0],y:start[1],w:0.30,h:0.11,image_data:dataUrl});
  closeModal();drawAnn();annCount();status('✍️ Sign bosano hoyeche — Save Edited PDF dile bosbe')}
 function placeSignDraw(){placeSignImg(document.getElementById('signPad').toDataURL('image/png'))}
