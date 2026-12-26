@@ -575,6 +575,38 @@ async def _auth(request, call_next):
             return JSONResponse({"detail":"Password required"},status_code=401,
                 headers={"WWW-Authenticate":'Basic realm="Catalogue Maker"'})
     return await call_next(request)
+class WSEdit(BaseModel):
+    name:str="edited.pdf"; file_id:str; annotations:list
+@app.post("/api/workspace/edit")
+def ws_edit(req:WSEdit):
+    import fitz
+    src=WS_FILES.get(req.file_id)
+    if not src: raise HTTPException(400,"Workspace file expired — re-upload")
+    d=fitz.open(src)
+    def col(c):
+        c=(c or "#000000").lstrip("#")
+        return tuple(int(c[i:i+2],16)/255 for i in (0,2,4)) if len(c)==6 else (0,0,0)
+    for a in req.annotations:
+        page=d[a["page"]-1]; W,H=page.rect.width,page.rect.height
+        x,y=a.get("x",0)*W,a.get("y",0)*H; w,h=a.get("w",0)*W,a.get("h",0)*H
+        t=a.get("type")
+        if t=="text":
+            page.insert_text((x,y),a.get("text",""),fontsize=float(a.get("size",14)),color=col(a.get("color")))
+        elif t=="highlight":
+            page.draw_rect(fitz.Rect(x,y,x+w,y+h),color=None,fill=(1,0.9,0.2),fill_opacity=0.45,overlay=True)
+        elif t=="whiteout":
+            page.draw_rect(fitz.Rect(x,y,x+w,y+h),color=None,fill=(1,1,1),overlay=True)
+        elif t=="rect":
+            page.draw_rect(fitz.Rect(x,y,x+w,y+h),color=col(a.get("color","#ff0000")),width=2,overlay=True)
+        elif t=="draw":
+            pts=[fitz.Point(px*W,py*H) for px,py in a.get("points",[])]
+            for i in range(len(pts)-1):
+                page.draw_line(pts[i],pts[i+1],color=col(a.get("color","#ff0000")),width=float(a.get("size",2)))
+    fname=safe_name(req.name if req.name.endswith(".pdf") else req.name+".pdf")
+    path=os.path.join(db.STORAGE,"generated",f"{db.uid()}_{fname}"); d.save(path)
+    return {"filename":fname,"annotations":len(req.annotations),
+            "download":f"/api/office/download?path={os.path.basename(path)}"}
+
 app.mount("/",StaticFiles(directory=os.path.join(BASE,"frontend"),html=True),name="frontend")
 if __name__=="__main__":
     import uvicorn

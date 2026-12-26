@@ -318,7 +318,7 @@ async function wsUpload(files){status('Rendering page thumbnails…');const fd=n
    {file_id:f.file_id,file:f.file,page:p.page,thumb:p.thumb,preview:p.preview,
     orientation:p.orientation,rotation:0,key:f.file_id+'-'+p.page+'-'+Math.random()})));
  wsRender()}
-function wsRender(){const area=$('#wsArea');if(!area)return;setTimeout(()=>{if(window.wsSplitPreview)wsSplitPreview()},0);
+function wsRender(){const area=$('#wsArea');if(!area)return;setTimeout(()=>{if(window.wsSplitPreview)wsSplitPreview();if(window.initEditor)initEditor()},50);
  const sel=[...WS.selected];
  area.innerHTML=`<div class="panel"><div class="toolbar">
  <button class="btn small alt" onclick="wsSelectAll(true)">Select all</button>
@@ -340,12 +340,26 @@ function wsRender(){const area=$('#wsArea');if(!area)return;setTimeout(()=>{if(w
    <small>Page ${i+1} (orig ${p.page}) · ${p.orientation}${p.rotation?' · '+p.rotation+'°':''}<br>${esc(p.file)}</small>
    <button class="btn small alt" onclick="event.stopPropagation();wsPreview(${i})">Preview</button></div>`).join('')}
  </div><div><h4>Preview</h4><div id="wsPreview">${WS.pages[WS.current]?
-   `<img class="preview-img" src="${WS.pages[WS.current].preview}" style="transform:rotate(${WS.pages[WS.current].rotation}deg)">
+   `<div style="position:relative"><img id="editImg" class="preview-img" src="${WS.pages[WS.current].preview}">
+    <canvas id="editCanvas" style="position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;touch-action:none"></canvas></div>
     <p>Page ${WS.current+1} of ${WS.pages.length}
     <button class="btn small alt" onclick="wsPreview(${WS.current-1})">← Prev</button>
     <button class="btn small alt" onclick="wsPreview(${WS.current+1})">Next →</button>
     <button class="btn small alt" onclick="document.getElementById('wsPreview').requestFullscreen()">Full screen</button></p>`:'<p class="muted">No pages</p>'}
  </div>
+ <h4>✏️ PDF Editor — page-er upor direct edit</h4>
+ <div class="toolbar">
+  ${[['text','T Text'],['draw','✏️ Draw'],['highlight','🖍 Highlight'],['rect','▭ Box'],['whiteout','⬜ Whiteout']]
+    .map(([k,l])=>`<button class="btn small ${window._editTool===k?'':'alt'}" onclick="window._editTool='${k}';wsRender()">${l}</button>`).join('')}
+  <input type="color" id="editColor" value="#ff0000" style="width:52px;padding:2px">
+  <input type="number" id="editSize" value="16" style="width:70px" title="Text/line size">
+ </div>
+ <p class="muted">Tool select kore uporer preview page-e click/drag koro. Text tool-e click korle lekha chaibe.</p>
+ <p id="annCount" class="muted"></p>
+ <button class="btn small alt" onclick="undoAnn()">↩ Last edit undo</button>
+ <button class="btn small alt" onclick="clearAnn()">Shob edit muche felo</button>
+ <button class="btn" onclick="saveEdited()">💾 Edited PDF save koro</button>
+ <div id="editResult"></div>
  <h4>Export</h4>
  <label>Output filename</label><input id="wsName" value="output.pdf">
  <button class="btn" onclick="wsExport(false)">Export all pages as shown</button>
@@ -467,7 +481,7 @@ async function aiImprove(pid,iid){status('LLM diye description + category sajach
  $('#d-'+iid).value=d.description;$('#c-'+iid).value=d.category;
  status('AI sajano hoyeche ('+d.source+') — review kore Save korun')}
 function aiPreset(kind){const P={
- free:['free-built-in','https://text.pollinations.ai','openai'],
+ free:['free-built-in','https://gen.pollinations.ai/v1','openai'],
  gemini:['gemini','https://generativelanguage.googleapis.com/v1beta/openai','gemini-2.0-flash'],
  openrouter:['openrouter','https://openrouter.ai/api/v1','google/gemini-2.0-flash-exp:free'],
  groq:['groq','https://api.groq.com/openai/v1','llama-3.3-70b-versatile'],
@@ -475,3 +489,47 @@ function aiPreset(kind){const P={
  ollama:['ollama-local','http://localhost:11434/v1','llama3.1']}[kind];
  $('#aiProv').value=P[0];$('#aiUrl').value=P[1];$('#aiModel').value=P[2];$('#aiOn').checked=true;
  status(kind==='free'?'Free built-in LLM select hoyeche — key lagbe na, Save korun':'Preset bosano hoyeche — ekhon API key diye Save korun')}
+
+window._editTool='text';window._ann=window._ann||[];
+function annCount(){const e=document.getElementById('annCount');
+ if(e)e.textContent=window._ann.length?window._ann.length+' ta edit kora hoyeche (save korle PDF-e bosbe)':'Ekhono edit nai'}
+function undoAnn(){window._ann.pop();drawAnn();annCount()}
+function clearAnn(){window._ann=[];drawAnn();annCount()}
+function drawAnn(){const cv=document.getElementById('editCanvas');if(!cv)return;
+ const img=document.getElementById('editImg');cv.width=img.clientWidth;cv.height=img.clientHeight;
+ const ctx=cv.getContext('2d');ctx.clearRect(0,0,cv.width,cv.height);
+ const page=WS.pages[WS.current];
+ for(const a of window._ann){if(!page||a.page!==page.page||a.file_id!==page.file_id)continue;
+  const x=a.x*cv.width,y=a.y*cv.height,w=(a.w||0)*cv.width,h=(a.h||0)*cv.height;
+  if(a.type==='text'){ctx.fillStyle=a.color;ctx.font=`bold ${a.size}px sans-serif`;ctx.fillText(a.text,x,y)}
+  else if(a.type==='highlight'){ctx.fillStyle='rgba(255,230,0,.45)';ctx.fillRect(x,y,w,h)}
+  else if(a.type==='whiteout'){ctx.fillStyle='#fff';ctx.fillRect(x,y,w,h);ctx.strokeStyle='#ccc';ctx.strokeRect(x,y,w,h)}
+  else if(a.type==='rect'){ctx.strokeStyle=a.color;ctx.lineWidth=2;ctx.strokeRect(x,y,w,h)}
+  else if(a.type==='draw'){ctx.strokeStyle=a.color;ctx.lineWidth=a.size||2;ctx.beginPath();
+   a.points.forEach(([px,py],i)=>i?ctx.lineTo(px*cv.width,py*cv.height):ctx.moveTo(px*cv.width,py*cv.height));ctx.stroke()}}
+ annCount()}
+function initEditor(){const cv=document.getElementById('editCanvas');if(!cv||cv._init)return;cv._init=true;
+ let start=null,pts=[];
+ const pos=e=>{const r=cv.getBoundingClientRect();
+  return[(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]};
+ cv.onpointerdown=e=>{start=pos(e);pts=[start];cv.setPointerCapture(e.pointerId)};
+ cv.onpointermove=e=>{if(!start)return;pts.push(pos(e))};
+ cv.onpointerup=e=>{if(!start)return;const end=pos(e);const page=WS.pages[WS.current];if(!page)return;
+  const tool=window._editTool||'text';
+  const color=document.getElementById('editColor')?.value||'#ff0000';
+  const size=+document.getElementById('editSize')?.value||16;
+  const base={file_id:page.file_id,page:page.page,color,size};
+  if(tool==='text'){const text=prompt('Ki likhben?');if(text)
+   window._ann.push({...base,type:'text',x:start[0],y:start[1],text})}
+  else if(tool==='draw')window._ann.push({...base,type:'draw',size:Math.max(1,size/6),points:pts});
+  else window._ann.push({...base,type:tool,x:Math.min(start[0],end[0]),y:Math.min(start[1],end[1]),
+   w:Math.abs(end[0]-start[0]),h:Math.abs(end[1]-start[1])});
+  start=null;drawAnn()};drawAnn()}
+async function saveEdited(){const page=WS.pages[WS.current];if(!page)return;
+ if(!window._ann.length){alert('Age kichu edit koro');return}
+ status('Edited PDF banachhi…');
+ const d=await api('/api/workspace/edit',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({name:'edited.pdf',file_id:page.file_id,annotations:window._ann})});
+ document.getElementById('editResult').innerHTML=
+  `<p class="ok">✅ ${d.annotations} ta edit shoho PDF ready — <a href="${d.download}">${esc(d.filename)}</a></p>
+   <iframe src="${d.download}" style="width:100%;height:420px;border:1px solid #c6d4e4;border-radius:10px"></iframe>`}

@@ -14,7 +14,7 @@ def local_description(name, category="", specs=None, brand="", model=""):
     parts.append("Please review and edit this draft description before final publication.")
     return " ".join(parts)
 
-FREE_LLM={"provider":"free-built-in","base_url":"https://text.pollinations.ai","model":"openai","api_key":"","enabled":1}
+FREE_LLM={"provider":"free-built-in","base_url":"https://gen.pollinations.ai/v1","model":"openai","api_key":"","enabled":1}
 def call_ai(prompt):
     cfg=db.row("SELECT * FROM ai_config WHERE id=1")
     if not cfg or not cfg["enabled"] or not cfg["base_url"] or not cfg["model"]:
