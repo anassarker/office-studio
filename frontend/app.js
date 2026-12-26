@@ -54,15 +54,23 @@ VIEWS.references=async()=>{const refs=await api('/api/references');
  inp.onchange=()=>uploadRefs(inp.files);};
 async function uploadRefs(files){const list=[...files];
  if(!list.length)return;
- $('#refResult').innerHTML=`<p>⏳ ${list.length} ta file upload hochhe…</p>`;
- const out=[];
- for(const f of list){status('Analyzing: '+f.name);
-  try{const fd=new FormData();fd.append('files',f);
+ const out=list.map(f=>({file:f.name,pending:true}));
+ const render=()=>{$('#refResult').innerHTML=out.map(r=>r.pending?
+   `<p>⏳ <b>${esc(r.file)}</b> — process hochhe, opekkha koro…</p>`:
+   r.error?`<p class="warn">⚠️ ${esc(r.file)}: ${esc(r.error)}</p>`:
+   `<p class="ok">✅ <b>${esc(r.file)}</b> — learned ${r.products_detected} product(s)</p>`).join('')};
+ render();
+ for(let i=0;i<list.length;i++){status('Uploading: '+list[i].name);
+  try{const fd=new FormData();fd.append('files',list[i]);
    const d=await api('/api/references/upload',{method:'POST',body:fd});
-   out.push(...d.results)}catch(e){out.push({file:f.name,error:e.message})}
-  $('#refResult').innerHTML=out.map(r=>r.error?`<p class="warn">⚠️ ${esc(r.file)}: ${esc(r.error)}</p>`:
-   `<p class="ok">✅ <b>${esc(r.file)}</b> — learned ${r.products_detected} product(s)</p>`).join('')}
- status('Reference learning complete');setTimeout(VIEWS.references,3000)}
+   const job=d.jobs[0];
+   if(job.status==='error'){out[i]=job.result;render();continue}
+   while(true){await new Promise(r=>setTimeout(r,3000));
+    const j=await api('/api/jobs/'+job.id);
+    if(j.status==='done'||j.status==='error'){out[i]=j.result;break}}
+  }catch(e){out[i]={file:list[i].name,error:e.message}}
+  render()}
+ status('Shob catalogue upload complete');setTimeout(VIEWS.references,3000)}
 async function delRef(id){if(confirm('Delete this reference profile? Learned products stay.')){await api('/api/references/'+id,{method:'DELETE'});VIEWS.references()}}
 
 let excelState=null;

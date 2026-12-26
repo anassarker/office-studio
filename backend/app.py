@@ -1,4 +1,4 @@
-import os, json, re, shutil, zipfile, hashlib
+import os, json, re, shutil, zipfile, hashlib, threading
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -38,35 +38,47 @@ def dashboard():
       "recent_references":db.rows("SELECT id,name,product_count,created_at FROM reference_catalogues ORDER BY created_at DESC LIMIT 5")}
 
 # ---------- Reference catalogues ----------
+JOBS={}
+def _process_ref(job_id,path,name,size,ext):
+    JOBS[job_id]["status"]="processing"
+    try:
+        if ext==".docx": profile,text,saved=extract.extract_docx(path,name)
+        elif ext==".pdf": profile,text,saved=extract.extract_pdf(path,name)
+        elif ext in (".jpg",".jpeg",".png"): profile,text,saved=extract.extract_image(path,name)
+        elif ext==".doc":
+            converted=office.libreoffice_convert(path,"docx")
+            profile,text,saved=extract.extract_docx(converted,name)
+            profile["note"]="Legacy DOC converted via LibreOffice for analysis; original preserved."
+        else:
+            text=open(path,encoding="utf-8",errors="ignore").read()
+            saved=extract.products_from_text(text,name)
+            profile={"font":"Calibri","layout":"image-left","heading_color":"1F4E79","accent_color":"2E75B6","products_detected":len(saved)}
+        rid=db.uid()
+        db.execute("INSERT INTO reference_catalogues VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (rid,os.path.splitext(name)[0],name,path,ext,size,json.dumps(profile),text,len(saved),db.now()))
+        db.audit("reference_upload",name)
+        JOBS[job_id].update(status="done",result={"id":rid,"file":name,
+            "products_detected":len(saved),"product_names":[p["name"] for p in saved]})
+    except Exception as e:
+        JOBS[job_id].update(status="error",result={"file":name,"error":str(e)})
 @app.post("/api/references/upload")
 async def upload_refs(files:list[UploadFile]=File(...)):
-    results=[]
+    jobs=[]
     for up in files:
         ext=os.path.splitext(up.filename or "")[1].lower()
         if ext not in ALLOWED_REF:
-            results.append({"file":up.filename,"error":f"Unsupported type {ext}"}); continue
+            jobs.append({"file":up.filename,"status":"error","result":{"file":up.filename,"error":f"Unsupported type {ext}"}}); continue
         path,name,size=await save_upload(up,"references")
-        try:
-            if ext==".docx": profile,text,saved=extract.extract_docx(path,name)
-            elif ext==".pdf": profile,text,saved=extract.extract_pdf(path,name)
-            elif ext in (".jpg",".jpeg",".png"): profile,text,saved=extract.extract_image(path,name)
-            elif ext==".doc":
-                converted=office.libreoffice_convert(path,"docx")
-                profile,text,saved=extract.extract_docx(converted,name)
-                profile["note"]="Legacy DOC converted via LibreOffice for analysis; original preserved."
-            else:
-                text=open(path,encoding="utf-8",errors="ignore").read()
-                saved=extract.products_from_text(text,name)
-                profile={"font":"Calibri","layout":"image-left","heading_color":"1F4E79","accent_color":"2E75B6","products_detected":len(saved)}
-            rid=db.uid()
-            db.execute("INSERT INTO reference_catalogues VALUES(?,?,?,?,?,?,?,?,?,?)",
-                (rid,os.path.splitext(name)[0],name,path,ext,size,json.dumps(profile),text,len(saved),db.now()))
-            db.audit("reference_upload",name)
-            results.append({"id":rid,"file":name,"products_detected":len(saved),
-                            "product_names":[p["name"] for p in saved],"profile":profile})
-        except Exception as e:
-            results.append({"file":name,"error":str(e)})
-    return {"results":results}
+        job_id=db.uid()
+        JOBS[job_id]={"id":job_id,"file":name,"status":"queued","result":None}
+        threading.Thread(target=_process_ref,args=(job_id,path,name,size,ext),daemon=True).start()
+        jobs.append(JOBS[job_id])
+    return {"jobs":jobs}
+@app.get("/api/jobs/{job_id}")
+def job_status(job_id:str):
+    j=JOBS.get(job_id)
+    if not j: raise HTTPException(404,"Job not found (server may have restarted — upload again)")
+    return j
 @app.get("/api/references")
 def list_refs():
     out=[]
