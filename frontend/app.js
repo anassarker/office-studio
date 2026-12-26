@@ -111,7 +111,9 @@ async function openProject(pid){const p=await api('/api/projects/'+pid);window._
   <button class="btn small alt" onclick="describeItem('${p.id}','${it.id}')">🤖 Draft description</button>
   <button class="btn small alt" onclick="moveItem('${p.id}','${it.id}',-1)">↑</button>
   <button class="btn small alt" onclick="moveItem('${p.id}','${it.id}',1)">↓</button>
-  <button class="btn small danger" onclick="delItem('${p.id}','${it.id}')">Remove</button></div>`).join('')}`;}
+  <button class="btn small alt" onclick="onlineSearch('${p.id}','${it.id}')">🌐 Online khujo</button>
+  <button class="btn small danger" onclick="delItem('${p.id}','${it.id}')">Remove</button>
+  <div id="online-${it.id}"></div></div>`).join('')}`;}
 async function saveItem(pid,iid){const specs=$('#s-'+iid).value.split('\n').filter(Boolean).map(l=>{const[i,...r]=l.split(':');return{key:i.trim(),value:r.join(':').trim()}});
  await api(`/api/projects/${pid}/items/${iid}`,{method:'PUT',headers:{'Content-Type':'application/json'},
  body:JSON.stringify({name:$('#n-'+iid).value,category:$('#c-'+iid).value,brand:$('#b-'+iid).value,model:$('#m-'+iid).value,
@@ -329,3 +331,28 @@ async function wsSplit(){const lines=$('#wsGroups').value.split('\n').filter(Boo
  $('#wsResult').innerHTML=d.outputs.map(o=>`<p class="ok">✅ <a href="${o.download}">${esc(o.filename)}</a> — ${o.pages} pages</p>`).join('')}
 
 go('dashboard');
+
+async function onlineSearch(pid,iid){const name=$('#n-'+iid).value;
+ const box=$('#online-'+iid);box.innerHTML='<p>🌐 Online khujchi…</p>';
+ try{const d=await api('/api/online/search?q='+encodeURIComponent(name));
+  box.innerHTML=`<div class="panel"><b>Online results: ${esc(name)}</b><p class="muted">${esc(d.note)}</p>
+  ${d.summaries.map((s,i)=>`<p><b>${esc(s.title)}</b> — ${esc(s.text)}
+   <br><a href="${esc(s.source)}" target="_blank">Source</a>
+   <button class="btn small alt" onclick="useOnlineDesc('${iid}',${i})">Use as description draft</button></p>`).join('')||'<p class="muted">No summary found online.</p>'}
+  <div class="img-grid">${d.images.map(im=>`<div class="card"><img src="${esc(im.url)}">
+   <small>${esc(im.title)}<br>Licence: ${esc(im.license)} · <a href="${esc(im.source)}" target="_blank">source</a></small>
+   <button class="btn small" onclick="useOnlineImage('${pid}','${iid}','${esc(im.url)}')">Use this image</button></div>`).join('')}</div>
+  ${d.links.map(l=>`<p>🔗 <a href="${esc(l.url)}" target="_blank">${esc(l.title)}</a></p>`).join('')}</div>`;
+  window['_online_'+iid]=d;
+ }catch(e){box.innerHTML='<p class="warn">Online search failed: '+esc(e.message)+'</p>'}}
+function useOnlineDesc(iid,i){const d=window['_online_'+iid];
+ $('#d-'+iid).value=d.summaries[i].text;status('Description draft bosano hoyeche — review kore Save korun')}
+async function useOnlineImage(pid,iid,url){status('Image download kore library-te rakhchi…');
+ const img=await api('/api/online/save-image',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({url})});
+ const it=window._proj.items.find(x=>x.id===iid);
+ await api(`/api/projects/${pid}/items/${iid}`,{method:'PUT',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({name:$('#n-'+iid).value,category:$('#c-'+iid).value,brand:$('#b-'+iid).value,
+   model:$('#m-'+iid).value,quantity:$('#q-'+iid).value,unit:$('#u-'+iid).value,
+   description:$('#d-'+iid).value,specs:it.specs,image_id:img.id})});
+ openProject(pid);status('Online image item-e bosano hoyeche')}

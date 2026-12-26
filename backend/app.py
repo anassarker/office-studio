@@ -343,6 +343,56 @@ def save_to_library(pid:str):
             except Exception: pass
     return {"saved":saved,"count":len(saved)}
 
+@app.get("/api/online/search")
+def online_search(q:str):
+    """Online product lookup: Wikipedia + DuckDuckGo instant answers + Openverse CC images.
+    Results are shown with sources for user review — nothing is auto-applied or fabricated."""
+    import urllib.request, urllib.parse
+    def get(url):
+        req=urllib.request.Request(url,headers={"User-Agent":"OfficeStudio/1.0 (catalogue maker)"})
+        with urllib.request.urlopen(req,timeout=15) as r: return json.loads(r.read())
+    out={"query":q,"summaries":[],"images":[],"links":[]}
+    try:
+        d=get("https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=5&srsearch="+urllib.parse.quote(q))
+        for hit in d.get("query",{}).get("search",[]):
+            title=hit["title"]
+            try:
+                sm=get("https://en.wikipedia.org/api/rest_v1/page/summary/"+urllib.parse.quote(title))
+                if sm.get("extract"):
+                    out["summaries"].append({"title":title,"text":sm["extract"][:1200],
+                        "source":sm.get("content_urls",{}).get("desktop",{}).get("page","")})
+                    if sm.get("thumbnail",{}).get("source"):
+                        out["images"].append({"url":sm["thumbnail"]["source"],"title":title,"source":"Wikipedia","license":"see source page"})
+            except Exception: pass
+    except Exception as e: out["wikipedia_error"]=str(e)
+    try:
+        d=get("https://api.duckduckgo.com/?format=json&no_html=1&q="+urllib.parse.quote(q))
+        if d.get("AbstractText"):
+            out["summaries"].insert(0,{"title":d.get("Heading",q),"text":d["AbstractText"][:1200],"source":d.get("AbstractURL","")})
+        for t in (d.get("RelatedTopics") or [])[:6]:
+            if isinstance(t,dict) and t.get("FirstURL"):
+                out["links"].append({"title":t.get("Text","")[:120],"url":t["FirstURL"]})
+    except Exception: pass
+    try:
+        d=get("https://api.openverse.org/v1/images/?page_size=8&q="+urllib.parse.quote(q))
+        for im in d.get("results",[]):
+            if im.get("url"):
+                out["images"].append({"url":im["url"],"title":im.get("title",""),
+                    "source":im.get("foreign_landing_url",""),"license":im.get("license","")})
+    except Exception: pass
+    out["note"]="Online results are for review only. Verify specifications from the manufacturer before publishing; images show their licence/source."
+    return out
+
+class OnlineImageIn(BaseModel):
+    url:str; name:str=""
+@app.post("/api/online/save-image")
+def online_save_image(req:OnlineImageIn):
+    import urllib.request
+    r=urllib.request.Request(req.url,headers={"User-Agent":"OfficeStudio/1.0"})
+    with urllib.request.urlopen(r,timeout=30) as resp: data=resp.read()
+    if len(data)>20*1024*1024: raise HTTPException(413,"Image too large")
+    return extract.save_image_bytes(data, req.name or "online-image.jpg", source="online:"+req.url[:200])
+
 @app.get("/api/templates")
 def templates():
     refs=[{"id":r["id"],"name":"Reference: "+r["name"],"profile":db.jload(r["style_profile"],{})}
