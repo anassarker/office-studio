@@ -344,7 +344,7 @@ function wsRender(){const area=$('#wsArea');if(!area)return;setTimeout(()=>{if(w
  <h4>✏️ PDF Editor — page-er upor direct edit</h4>
  <div class="toolbar">
   ${[['text','T Text'],['draw','✏️ Draw'],['highlight','🖍 Highlight'],['rect','▭ Box'],['circle','◯ Circle'],
-    ['line','╱ Line'],['arrow','➜ Arrow'],['sign','✍️ Sign'],['image','🖼 Image'],['whiteout','⬜ Whiteout']]
+    ['line','╱ Line'],['arrow','➜ Arrow'],['sign','✍️ Sign'],['stamp','🔖 Stamp'],['image','🖼 Image'],['whiteout','⬜ Whiteout']]
     .map(([k,l])=>`<button class="btn small ${window._editTool===k?'':'alt'}" onclick="window._editTool='${k}';wsRender()">${l}</button>`).join('')}
   <input type="color" id="editColor" value="#ff0000" style="width:52px;padding:2px">
   <input type="number" id="editSize" value="16" style="width:70px" title="Text/line size">
@@ -511,6 +511,9 @@ function drawAnn(){const cv=document.getElementById('editCanvas');if(!cv)return;
    ctx.ellipse(x+w/2,y+h/2,Math.abs(w/2),Math.abs(h/2),0,0,7);ctx.stroke()}
   else if(a.type==='line'||a.type==='arrow'){ctx.strokeStyle=a.color;ctx.lineWidth=2;ctx.beginPath();
    ctx.moveTo(x,y);ctx.lineTo(x+w,y+h);ctx.stroke()}
+  else if(a.type==='stamp'){ctx.strokeStyle=a.color;ctx.lineWidth=2.5;ctx.strokeRect(x,y,w,h);
+   ctx.fillStyle=a.color;ctx.font='bold 15px sans-serif';ctx.textAlign='center';
+   a.text.split('\n').forEach((ln,i)=>ctx.fillText(ln,x+w/2,y+20+i*16));ctx.textAlign='left'}
   else if(a.type==='image'){ctx.strokeStyle='#2e75b6';ctx.setLineDash([5,4]);ctx.strokeRect(x,y,w,h);
    ctx.fillStyle='#2e75b6';ctx.fillText('🖼 image',x+6,y+18);ctx.setLineDash([])}
   else if(a.type==='draw'){ctx.strokeStyle=a.color;ctx.lineWidth=a.size||2;ctx.beginPath();
@@ -527,8 +530,14 @@ function initEditor(){const cv=document.getElementById('editCanvas');if(!cv||cv.
   const color=document.getElementById('editColor')?.value||'#ff0000';
   const size=+document.getElementById('editSize')?.value||16;
   const base={file_id:page.file_id,page:page.page,color,size};
-  if(tool==='text'||tool==='sign'){const text=prompt(tool==='sign'?'Signature-er nam likho':'Ki likhben?');if(text)
-   window._ann.push({...base,type:'text',x:start[0],y:start[1],text,size:tool==='sign'?26:size})}
+  if(tool==='sign'){openSignPad(start,base);return}
+  else if(tool==='stamp'){const presets=['APPROVED','PAID','RECEIVED','CONFIDENTIAL','URGENT','COPY'];
+   const t=prompt('Stamp lekho (ba number dao):\n'+presets.map((p,i)=>(i+1)+'. '+p).join('\n'));
+   if(t){const txt=presets[parseInt(t)-1]||t.toUpperCase();
+    window._ann.push({...base,type:'stamp',x:start[0],y:start[1],w:0.30,h:0.075,
+     text:txt+'\n'+new Date().toLocaleDateString('en-GB')});drawAnn();annCount()}}
+  else if(tool==='text'){const text=prompt('Ki likhben?');if(text)
+   window._ann.push({...base,type:'text',x:start[0],y:start[1],text,size})}
   else if(tool==='image'){const inp=document.createElement('input');inp.type='file';inp.accept='image/*';
    inp.onchange=()=>{const r=new FileReader();r.onload=()=>{
     window._ann.push({...base,type:'image',x:start[0],y:start[1],w:0.28,h:0.2,image_data:r.result});drawAnn()};
@@ -582,3 +591,31 @@ function restoreAutosave(pid){
   let n=0;Object.entries(d.fields).forEach(([id,v])=>{const el=document.getElementById(id);
    if(el&&el.value!==v){el.value=v;n++}});
   if(n)status('💾 Autosave theke '+n+' ta edit restore hoyeche')}catch(_){}}
+
+function openSignPad(start,base){
+ modal(`<h3>✍️ Sign koro</h3>
+ <p class="muted">1) Haate eke sign koro, ba 2) nam type koro, ba 3) sign-er chhobi upload koro.</p>
+ <canvas id="signPad" width="520" height="170" style="border:2px dashed #94a3b8;border-radius:10px;background:#fff;width:100%;touch-action:none"></canvas>
+ <p><button class="btn small alt" onclick="document.getElementById('signPad').getContext('2d').clearRect(0,0,520,170)">Muche felo</button>
+ <button class="btn small" onclick="placeSignDraw()">Ei sign bosao</button></p>
+ <label>Ba nam type koro</label><input id="signName" placeholder="Your name">
+ <p><button class="btn small" onclick="placeSignType()">Type kora sign bosao</button>
+ <label class="btn small alt" style="display:inline-block">Sign-er chhobi upload<input type="file" accept="image/*" style="display:none" onchange="placeSignUpload(this)"></label></p>`);
+ window._signAt={start,base};
+ const cv=document.getElementById('signPad'),ctx=cv.getContext('2d');
+ ctx.lineWidth=2.5;ctx.lineCap='round';ctx.strokeStyle='#1a2a6c';let dn=false;
+ const pos=e=>{const r=cv.getBoundingClientRect();
+  return[(e.clientX-r.left)*520/r.width,(e.clientY-r.top)*170/r.height]};
+ cv.onpointerdown=e=>{dn=true;const[x,y]=pos(e);ctx.beginPath();ctx.moveTo(x,y)};
+ cv.onpointermove=e=>{if(!dn)return;const[x,y]=pos(e);ctx.lineTo(x,y);ctx.stroke()};
+ cv.onpointerup=()=>dn=false}
+function placeSignImg(dataUrl){const{start,base}=window._signAt;
+ window._ann.push({...base,type:'image',x:start[0],y:start[1],w:0.30,h:0.11,image_data:dataUrl});
+ closeModal();drawAnn();annCount();status('✍️ Sign bosano hoyeche — Save Edited PDF dile bosbe')}
+function placeSignDraw(){placeSignImg(document.getElementById('signPad').toDataURL('image/png'))}
+function placeSignType(){const name=document.getElementById('signName').value.trim();if(!name)return;
+ const cv=document.createElement('canvas');cv.width=520;cv.height=150;const ctx=cv.getContext('2d');
+ ctx.font='italic bold 54px "Segoe Script","Brush Script MT",cursive';ctx.fillStyle='#1a2a6c';
+ ctx.fillText(name,20,90);placeSignImg(cv.toDataURL('image/png'))}
+function placeSignUpload(inp){const r=new FileReader();
+ r.onload=()=>placeSignImg(r.result);r.readAsDataURL(inp.files[0])}

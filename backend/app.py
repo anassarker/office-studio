@@ -609,6 +609,10 @@ def ws_edit(req:WSEdit):
             import base64 as _b
             data=_b.b64decode(a["image_data"].split(",")[-1])
             page.insert_image(fitz.Rect(x,y,x+(w or 150),y+(h or 100)),stream=data)
+        elif t=="stamp":
+            c=col(a.get("color","#c0392b")); rect=fitz.Rect(x,y,x+(w or 180),y+(h or 54))
+            page.draw_rect(rect,color=c,width=2.5)
+            page.insert_textbox(rect,a.get("text","APPROVED"),fontsize=15,color=c,align=1)
         elif t=="draw":
             pts=[fitz.Point(px*W,py*H) for px,py in a.get("points",[])]
             for i in range(len(pts)-1):
