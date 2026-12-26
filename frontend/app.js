@@ -223,11 +223,43 @@ VIEWS.office=async()=>{const tools=await api('/api/office/tools');window._tools=
   ${tools.filter(t=>t.category===c).map(t=>`<div class="tool" onclick="openTool('${esc(t.name)}')"><b>${esc(t.name)}</b><small>${esc(t.description)}</small></div>`).join('')}</div>`).join('')}</div>`;
  $('#toolSearch').oninput=e=>{const q=e.target.value.toLowerCase();
   document.querySelectorAll('.tool').forEach(el=>el.style.display=el.textContent.toLowerCase().includes(q)?'':'none')}};
+const MANUAL_TOOLS=['Split PDF','Merge PDFs','Rotate PDF Pages','Delete PDF Pages','Extract PDF Pages','Reorder PDF Pages'];
 function openTool(name){const t=window._tools.find(x=>x.name===name);
  modal(`<h3>${esc(t.name)}</h3><p class="muted">${esc(t.description)}</p>
+ ${MANUAL_TOOLS.includes(t.name)?`<div class="panel" style="background:#fff7e6"><b>✋ Manual mode recommended:</b>
+  ei kajta Visual Page Workspace-e page dekhe dekhe select/drag/rotate kore kora jay — direct split hobe na.
+  <button class="btn small" onclick="closeModal();go('workspace')">📄 Manual Workspace khulo</button></div>`:''}
+ <h4>Step 1 · File upload kore age dekho</h4>
  <label>Files (multiple = batch)</label><input type="file" id="toolFiles" multiple ${t.accept?`accept="${t.accept}"`:''}>
- ${t.options.map(o=>`<label>${esc(o)}</label><input data-opt="${esc(o)}">`).join('')}
- <button class="btn" onclick="runTool('${esc(t.name)}')">▶ Run</button><div id="toolResult"></div>`)}
+ <div id="toolPreview"><p class="muted">File select korlei ekhane preview dekhabe — process shuru hobe na.</p></div>
+ <h4>Step 2 · Option thik koro</h4>
+ ${t.options.map(o=>`<label>${esc(o)}</label><input data-opt="${esc(o)}">`).join('')||'<p class="muted">Kono option nai</p>'}
+ <h4>Step 3 · Confirm kore process koro</h4>
+ <label><input type="checkbox" id="toolConfirm" style="width:auto"> Ami preview dekhechi, ekhon process koro</label><br>
+ <button class="btn" id="toolRunBtn" disabled onclick="runTool('${esc(t.name)}')">▶ Confirm & Process</button>
+ <div id="toolResult"></div>`);
+ const inp=$('#toolFiles'),chk=$('#toolConfirm'),btn=$('#toolRunBtn');
+ chk.onchange=()=>{btn.disabled=!chk.checked};
+ inp.onchange=()=>previewToolFiles(inp.files)}
+async function previewToolFiles(files){const box=$('#toolPreview');if(!files.length)return;
+ box.innerHTML='<p>👀 Preview toiri hochhe…</p>';let html='';
+ for(const f of files){const ext=f.name.split('.').pop().toLowerCase();
+  if(['jpg','jpeg','png','webp','bmp','gif'].includes(ext)){
+   html+=`<div class="card"><img src="${URL.createObjectURL(f)}" style="max-width:100%;max-height:320px;object-fit:contain">
+   <p><b>${esc(f.name)}</b> <span class="muted">${fmtBytes(f.size)}</span></p></div>`;}
+  else if(['pdf','docx','doc','xlsx','xls','pptx'].includes(ext)){
+   try{const fd=new FormData();fd.append('files',f);
+    const d=await api('/api/workspace/upload',{method:'POST',body:fd});const up=d.files[0];
+    if(up.error)html+=`<p class="warn">${esc(f.name)}: ${esc(up.error)}</p>`;
+    else html+=`<p><b>${esc(f.name)}</b> — ${up.pages.length} page. Niche shob page dekho, tarpor confirm koro:</p>
+     <div class="thumbs">${up.pages.map(pg=>`<div class="thumb"><img src="${pg.thumb}">
+     <small>Page ${pg.page} · ${pg.orientation}</small></div>`).join('')}</div>`;
+   }catch(e){html+=`<p class="warn">Preview hoyni: ${esc(e.message)}</p>`}}
+  else if(['txt','csv','md'].includes(ext)){
+   const text=(await f.text()).slice(0,3000);
+   html+=`<p><b>${esc(f.name)}</b></p><pre>${esc(text)}</pre>`;}
+  else html+=`<p>📄 <b>${esc(f.name)}</b> <span class="muted">${fmtBytes(f.size)} — ei format-er visual preview nai, tobu confirm chara process hobe na.</span></p>`;}
+ box.innerHTML=html}
 async function runTool(name){const fd=new FormData();fd.append('tool',name);
  const opts={};document.querySelectorAll('[data-opt]').forEach(i=>{if(i.value)opts[i.dataset.opt]=i.value});
  fd.append('options',JSON.stringify(opts));
@@ -235,7 +267,9 @@ async function runTool(name){const fd=new FormData();fd.append('tool',name);
  $('#toolResult').innerHTML='<p>⏳ Processing…</p>';
  try{const d=await api('/api/office/run',{method:'POST',body:fd});
   $('#toolResult').innerHTML=`<p class="ok">✅ ${esc(d.message)}</p>
-  ${d.outputs.map(o=>`<p>⬇️ <a href="${o.download}">${esc(o.filename)}</a></p>`).join('')}
+  ${d.outputs.map(o=>`<p>⬇️ <a href="${o.download}">${esc(o.filename)}</a>
+   ${/\.(pdf|jpg|jpeg|png)$/i.test(o.filename)?`<button class="btn small alt" onclick="previewOutput('${o.download}','${esc(o.filename)}')">👀 Result dekho</button>`:''}</p>`).join('')}
+  <div id="outPreview"></div>
   ${d.text?`<pre>${esc(d.text)}</pre>`:''}`;
  }catch(e){$('#toolResult').innerHTML=`<p class="warn">⚠️ ${esc(e.message)}</p>`}}
 
@@ -356,3 +390,8 @@ async function useOnlineImage(pid,iid,url){status('Image download kore library-t
    model:$('#m-'+iid).value,quantity:$('#q-'+iid).value,unit:$('#u-'+iid).value,
    description:$('#d-'+iid).value,specs:it.specs,image_id:img.id})});
  openProject(pid);status('Online image item-e bosano hoyeche')}
+
+function previewOutput(url,name){const box=$('#outPreview');
+ box.innerHTML=/\.pdf$/i.test(name)
+  ?`<iframe src="${url}" style="width:100%;height:480px;border:1px solid #c6d4e4;border-radius:10px"></iframe>`
+  :`<img src="${url}" style="max-width:100%;border-radius:10px">`}
