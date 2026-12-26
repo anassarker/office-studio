@@ -195,14 +195,15 @@ def extract_docx(path, source_name):
     if not products and texts:
         products=[{"name":texts[0][:80],"desc":texts[1:6],"spec_lines":[]}]
     saved=[]
-    for i,pr in enumerate(products):
-        specs,meta=parse_specs_lines(pr["spec_lines"])
-        desc=" ".join(pr["desc"])[:3000]
-        # skip cover-ish first entry with no desc/specs when others exist
-        if i==0 and len(products)>1 and not desc and not specs: continue
-        p=upsert_product(pr["name"],desc,specs,source=source_name,
-                         image_id=pr.get("image_id"),**meta)
-        if p: saved.append(p)
+    with db.transaction():
+     for i,pr in enumerate(products):
+         specs,meta=parse_specs_lines(pr["spec_lines"])
+         desc=" ".join(pr["desc"])[:3000]
+         # skip cover-ish first entry with no desc/specs when others exist
+         if i==0 and len(products)>1 and not desc and not specs: continue
+         p=upsert_product(pr["name"],desc,specs,source=source_name,
+                          image_id=pr.get("image_id"),**meta)
+         if p: saved.append(p)
     profile["products_detected"]=len(saved); profile["images_extracted"]=len(image_ids)
     profile["avg_desc_words"]= int(sum(len((p['description'] or '').split()) for p in saved)/max(1,len(saved)))
     return profile,"\n".join(texts)[:200000],saved
@@ -248,13 +249,14 @@ def products_from_text(full, source_name, image_ids=None):
             else: current["desc"].append(ln)
     if current: products.append(current)
     saved=[]
-    for i,pr in enumerate(products):
-        if not pr["desc"] and not pr["spec_lines"]: continue
-        specs,meta=parse_specs_lines(pr["spec_lines"])
-        p=upsert_product(pr["name"]," ".join(pr["desc"])[:3000],specs,source=source_name,
-                         image_id=pr.get("image_id"),**meta)
-        if p: saved.append(p)
-    return saved
+    with db.transaction():
+     for i,pr in enumerate(products):
+         if not pr["desc"] and not pr["spec_lines"]: continue
+         specs,meta=parse_specs_lines(pr["spec_lines"])
+         p=upsert_product(pr["name"]," ".join(pr["desc"])[:3000],specs,source=source_name,
+                          image_id=pr.get("image_id"),**meta)
+         if p: saved.append(p)
+     return saved
 
 def extract_image(path, source_name):
     text=""; ocr="unavailable"

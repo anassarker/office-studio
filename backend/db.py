@@ -1,5 +1,6 @@
 import sqlite3, os, json, uuid, datetime, threading, time
 _WRITE_LOCK=threading.Lock()
+_local=threading.local()
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.environ.get("CATALOGUE_DATA", os.path.join(BASE, "data"))
 STORAGE = os.path.join(DATA, "storage")
@@ -39,6 +40,8 @@ def rows(sql,args=()):
 def row(sql,args=()):
     r=rows(sql,args); return r[0] if r else None
 def execute(sql,args=()):
+    if getattr(_local,"conn",None) is not None:
+        return _local.conn.execute(sql,args)
     with _WRITE_LOCK:
         for attempt in range(8):
             try:
@@ -53,3 +56,16 @@ def jload(s,default):
     except Exception: return default
 
 init()
+
+
+from contextlib import contextmanager
+@contextmanager
+def transaction():
+    with _WRITE_LOCK:
+        c=conn(); _local.conn=c
+        try:
+            yield c; c.commit()
+        except Exception:
+            c.rollback(); raise
+        finally:
+            _local.conn=None; c.close()
