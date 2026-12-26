@@ -181,7 +181,7 @@ async def excel_preview(file:UploadFile=File(...)):
 
 class ProjectCreate(BaseModel):
     name:str; excel_path:str=""; filename:str=""; sheet:str=""; mapping:dict={}
-    reference_id:str=""; template:str="classic"; manual_items:list=[]
+    reference_id:str=""; template:str="classic"; manual_items:list=[]; extra_excels:list=[]
 @app.post("/api/projects")
 def create_project(req:ProjectCreate):
     pid=db.uid()
@@ -190,17 +190,20 @@ def create_project(req:ProjectCreate):
     items=[]
     if req.manual_items:
         items=req.manual_items
-    elif req.excel_path and os.path.exists(req.excel_path):
+    elif req.excel_path or req.extra_excels:
+      sources=([{"excel_path":req.excel_path,"sheet":req.sheet,"mapping":req.mapping}] if req.excel_path else [])+list(req.extra_excels)
+      seen=set()
+      for src in sources:
+        if not src.get("excel_path") or not os.path.exists(src["excel_path"]): continue
         from openpyxl import load_workbook
-        wb=load_workbook(req.excel_path,data_only=True)
-        ws=wb[req.sheet] if req.sheet in wb.sheetnames else wb.active
+        wb=load_workbook(src["excel_path"],data_only=True)
+        ws=wb[src["sheet"]] if src.get("sheet") in wb.sheetnames else wb.active
         rows=[[("" if c.value is None else str(c.value).strip()) for c in row] for row in ws.iter_rows()]
         rows=[r for r in rows if any(r)]
         headers=rows[0] if rows else []
         # skip header if mapping points at header names
         start=1 if any(any(h in v.lower() for h in sum(FIELD_HINTS.values(),[])) for v in headers) else 0
-        m=req.mapping or detect_mapping(headers)
-        seen=set()
+        m=src.get("mapping") or detect_mapping(headers)
         for r in rows[start:]:
             def get(f):
                 i=m.get(f); return r[i].strip() if i is not None and i<len(r) else ""

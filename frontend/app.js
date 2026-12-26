@@ -1,3 +1,5 @@
+window.addEventListener('dragover',e=>e.preventDefault());
+window.addEventListener('drop',e=>e.preventDefault());
 const $=s=>document.querySelector(s), view=$('#view');
 const api=async(u,o={})=>{const r=await fetch(u,o);const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.detail||d.error||r.status);return d};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -50,12 +52,17 @@ VIEWS.references=async()=>{const refs=await api('/api/references');
  drop.ondragleave=()=>drop.classList.remove('over');
  drop.ondrop=e=>{e.preventDefault();uploadRefs(e.dataTransfer.files)};
  inp.onchange=()=>uploadRefs(inp.files);};
-async function uploadRefs(files){status('Analyzing catalogue… learning format & products');
- const fd=new FormData();[...files].forEach(f=>fd.append('files',f));
- const d=await api('/api/references/upload',{method:'POST',body:fd});
- $('#refResult').innerHTML=d.results.map(r=>r.error?`<p class="warn">⚠️ ${esc(r.file)}: ${esc(r.error)}</p>`:
-  `<p class="ok">✅ <b>${esc(r.file)}</b> — learned ${r.products_detected} product(s): ${esc(r.product_names.join(', '))}</p>`).join('');
- status('Reference learning complete');setTimeout(VIEWS.references,2500)}
+async function uploadRefs(files){const list=[...files];
+ if(!list.length)return;
+ $('#refResult').innerHTML=`<p>⏳ ${list.length} ta file upload hochhe…</p>`;
+ const out=[];
+ for(const f of list){status('Analyzing: '+f.name);
+  try{const fd=new FormData();fd.append('files',f);
+   const d=await api('/api/references/upload',{method:'POST',body:fd});
+   out.push(...d.results)}catch(e){out.push({file:f.name,error:e.message})}
+  $('#refResult').innerHTML=out.map(r=>r.error?`<p class="warn">⚠️ ${esc(r.file)}: ${esc(r.error)}</p>`:
+   `<p class="ok">✅ <b>${esc(r.file)}</b> — learned ${r.products_detected} product(s)</p>`).join('')}
+ status('Reference learning complete');setTimeout(VIEWS.references,3000)}
 async function delRef(id){if(confirm('Delete this reference profile? Learned products stay.')){await api('/api/references/'+id,{method:'DELETE'});VIEWS.references()}}
 
 let excelState=null;
@@ -67,14 +74,25 @@ VIEWS.create=async()=>{const t=await api('/api/templates');
  ${t.references.map(r=>`<option value="${r.id}">${esc(r.name)}</option>`).join('')}</select></div>
  <div class="panel"><h3>2 · Upload Excel item list (.xlsx)</h3>
  <p class="muted">Any column arrangement — you'll map columns next. Or skip Excel and add items manually after creating.</p>
- <input type="file" id="xlFile" accept=".xlsx,.xls"><div id="xlArea"></div>
+ <div class="drop" id="xlDrop">📂 Excel file drag & drop koro (multiple-o hobe), ba click kore choose koro<input type="file" id="xlFile" multiple hidden accept=".xlsx,.xls,.csv"></div><div id="xlArea"></div>
  <button class="btn" id="createBtn">Create project & match products</button></div>`;
- $('#xlFile').onchange=async e=>{const fd=new FormData();fd.append('file',e.target.files[0]);
+ const xlDrop=$('#xlDrop');xlDrop.onclick=()=>$('#xlFile').click();
+ xlDrop.ondragover=e=>{e.preventDefault();xlDrop.classList.add('over')};
+ xlDrop.ondragleave=()=>xlDrop.classList.remove('over');
+ xlDrop.ondrop=e=>{e.preventDefault();xlDrop.classList.remove('over');handleExcelFiles(e.dataTransfer.files)};
+ $('#xlFile').onchange=e=>handleExcelFiles(e.target.files);
+ async function handleExcelFiles(fileList){const files=[...fileList];if(!files.length)return;
+  window._extraExcels=[];
+  for(let i=1;i<files.length;i++){const fd=new FormData();fd.append('file',files[i]);
+   try{const pv=await api('/api/excel/preview',{method:'POST',body:fd});
+    const sn=Object.keys(pv.sheets)[0];
+    window._extraExcels.push({excel_path:pv.excel_path,sheet:sn,mapping:pv.sheets[sn].suggested_mapping})}catch(e){}}
+  const fd=new FormData();fd.append('file',files[0]);
   status('Reading Excel…');excelState=await api('/api/excel/preview',{method:'POST',body:fd});
   const sheetNames=Object.keys(excelState.sheets),sh=excelState.sheets[sheetNames[0]];
   excelState.sheet=sheetNames[0];
   const fields=['name','quantity','unit','specs','brand','model','category','origin'];
-  $('#xlArea').innerHTML=`<p>Sheet: <select id="sheetSel">${sheetNames.map(s=>`<option>${esc(s)}</option>`).join('')}</select>
+  $('#xlArea').innerHTML=`<p class="ok">✅ ${files.length} ta Excel file neya hoyeche${files.length>1?' — shob file-er item ek catalogue-e asbe':''}</p><p>Sheet: <select id="sheetSel">${sheetNames.map(s=>`<option>${esc(s)}</option>`).join('')}</select>
    · ${sh.total_rows} item rows detected</p><h4>Column mapping</h4>
    ${fields.map(f=>`<label>${f}</label><select data-field="${f}"><option value="">— not present —</option>
      ${sh.headers.map((h,i)=>`<option value="${i}" ${sh.suggested_mapping[f]===i?'selected':''}>${esc(h||('Column '+(i+1)))}</option>`).join('')}</select>`).join('')}
@@ -86,7 +104,7 @@ VIEWS.create=async()=>{const t=await api('/api/templates');
   status('Identifying products & searching saved knowledge…');
   const p=await api('/api/projects',{method:'POST',headers:{'Content-Type':'application/json'},
    body:JSON.stringify({name,excel_path:excelState?.excel_path||'',filename:excelState?.filename||'',
-    sheet:excelState?.sheet||'',mapping,reference_id:$('#catRef').value,template:$('#catTemplate').value})});
+    sheet:excelState?.sheet||'',mapping,extra_excels:window._extraExcels||[],reference_id:$('#catRef').value,template:$('#catTemplate').value})});
   openProject(p.id)};};
 
 async function openProject(pid){const p=await api('/api/projects/'+pid);window._proj=p;
