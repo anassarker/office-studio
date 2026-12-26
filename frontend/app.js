@@ -61,13 +61,20 @@ async function uploadRefs(files){const list=[...files];
    `<p class="ok">✅ <b>${esc(r.file)}</b> — learned ${r.products_detected} product(s)</p>`).join('')};
  render();
  for(let i=0;i<list.length;i++){status('Uploading: '+list[i].name);
-  try{const fd=new FormData();fd.append('files',list[i]);
-   const d=await api('/api/references/upload',{method:'POST',body:fd});
-   const job=d.jobs[0];
+  try{let job=null;
+   for(let attempt=0;attempt<12&&!job;attempt++){
+    try{const fd=new FormData();fd.append('files',list[i]);
+     const d=await api('/api/references/upload',{method:'POST',body:fd});
+     job=d.jobs[0]}catch(e){
+     out[i]={file:list[i].name,pending:true};render();
+     status('⚠️ Server busy, abar chesta hochhe… ('+(attempt+1)+')');
+     await new Promise(r=>setTimeout(r,8000))}}
+   if(!job)throw new Error('Server-e pouchano jachhe na, pore abar try koro');
    if(job.status==='error'){out[i]=job.result;render();continue}
    while(true){await new Promise(r=>setTimeout(r,3000));
-    const j=await api('/api/jobs/'+job.id);
-    if(j.status==='done'||j.status==='error'){out[i]=j.result;break}}
+    try{const j=await api('/api/jobs/'+job.id);
+     if(j.status==='done'||j.status==='error'){out[i]=j.result;break}}
+    catch(e){/* server busy/restarting — keep waiting */}}
   }catch(e){out[i]={file:list[i].name,error:e.message}}
   render()}
  status('Shob catalogue upload complete');autoBackup();setTimeout(VIEWS.references,3000)}
