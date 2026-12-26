@@ -18,7 +18,7 @@ const fmtBytes=b=>b>1048576?(b/1048576).toFixed(1)+' MB':Math.round(b/1024)+' KB
 const VIEWS={};
 VIEWS.dashboard=async()=>{const d=await api('/api/dashboard');
  view.innerHTML=`<div class="hero"><h2>Office Studio</h2>
- <p>Catalogue banano, PDF/Word/Excel/image-er shob kaj, OCR ar visual page workspace — ek jaygay, manually dekhe dekhe, professional output.</p>
+ <p>File upload koro → preview dekho → confirm koro → download.</p>
  <button class="btn" onclick="go('create')">➕ New Catalogue</button>
  <button class="btn alt" onclick="go('workspace')">📄 Visual Workspace</button>
  <button class="btn alt" onclick="go('office')">🛠️ Office Tools</button></div>
@@ -175,7 +175,7 @@ async function productVersions(id){const v=await api(`/api/products/${id}/versio
 
 VIEWS.templates=async()=>{const t=await api('/api/templates');
  view.innerHTML=`<div class="hero"><h2>Office Studio</h2>
- <p>Catalogue banano, PDF/Word/Excel/image-er shob kaj, OCR ar visual page workspace — ek jaygay, manually dekhe dekhe, professional output.</p>
+ <p>File upload koro → preview dekho → confirm koro → download.</p>
  <button class="btn" onclick="go('create')">➕ New Catalogue</button>
  <button class="btn alt" onclick="go('workspace')">📄 Visual Workspace</button>
  <button class="btn alt" onclick="go('office')">🛠️ Office Tools</button></div>
