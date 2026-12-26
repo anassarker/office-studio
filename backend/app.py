@@ -310,6 +310,17 @@ def describe_item(pid:str,iid:str):
     text,src=ai_provider.describe(it["name"],it["category"],db.jload(it["specs"],[]),it["brand"],it["model"])
     db.execute("UPDATE project_items SET description=? WHERE id=?",(text,iid))
     return {"description":text,"source":src}
+@app.post("/api/projects/{pid}/items/{iid}/ai-improve")
+def ai_improve(pid:str,iid:str):
+    it=db.row("SELECT * FROM project_items WHERE id=?",(iid,))
+    if not it: raise HTTPException(404,"Item not found")
+    text,src=ai_provider.describe(it["name"],it["category"],db.jload(it["specs"],[]),it["brand"],it["model"])
+    cat_text,cat_src=ai_provider.call_ai(
+        f"Give only a short 2-4 word product category for: {it['name']}. Reply with the category only, nothing else.")
+    category=(cat_text or it["category"] or "").strip().splitlines()[0][:60] if cat_text else it["category"]
+    db.execute("UPDATE project_items SET description=?,category=? WHERE id=?",(text,category,iid))
+    return {"description":text,"category":category,"source":src}
+
 @app.post("/api/projects/{pid}/generate")
 def generate_catalogue(pid:str):
     p=get_project(pid)

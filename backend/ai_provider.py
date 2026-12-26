@@ -14,10 +14,11 @@ def local_description(name, category="", specs=None, brand="", model=""):
     parts.append("Please review and edit this draft description before final publication.")
     return " ".join(parts)
 
+FREE_LLM={"provider":"free-built-in","base_url":"https://text.pollinations.ai","model":"openai","api_key":"","enabled":1}
 def call_ai(prompt):
     cfg=db.row("SELECT * FROM ai_config WHERE id=1")
     if not cfg or not cfg["enabled"] or not cfg["base_url"] or not cfg["model"]:
-        return None, "AI provider not configured/enabled — local draft used."
+        cfg=FREE_LLM  # built-in free LLM, no key needed; user can replace/disable in Settings
     url=cfg["base_url"].rstrip("/")+"/chat/completions"
     body=json.dumps({"model":cfg["model"],"messages":[
         {"role":"system","content":"You write professional product catalogue copy. Never invent specifications, brands, models, certifications or origin. Mark unknown facts as 'to be confirmed'."},
@@ -27,7 +28,7 @@ def call_ai(prompt):
     try:
         with urllib.request.urlopen(req,timeout=60) as r:
             data=json.loads(r.read())
-        return data["choices"][0]["message"]["content"].strip(), "ai"
+        return data["choices"][0]["message"]["content"].strip(), "ai:"+cfg["provider"]
     except Exception as e:
         return None, f"AI call failed ({e}) — local draft used."
 

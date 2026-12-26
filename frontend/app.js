@@ -114,6 +114,7 @@ async function openProject(pid){const p=await api('/api/projects/'+pid);window._
   </div></div>
   <button class="btn small" onclick="saveItem('${p.id}','${it.id}')">Save item</button>
   <button class="btn small alt" onclick="describeItem('${p.id}','${it.id}')">🤖 Draft description</button>
+  <button class="btn small alt" onclick="aiImprove('${p.id}','${it.id}')">✨ AI diye sajao</button>
   <button class="btn small alt" onclick="moveItem('${p.id}','${it.id}',-1)">↑</button>
   <button class="btn small alt" onclick="moveItem('${p.id}','${it.id}',1)">↓</button>
   <button class="btn small alt" onclick="onlineSearch('${p.id}','${it.id}')">🌐 Online khujo</button>
@@ -196,6 +197,13 @@ VIEWS.ai=async()=>{const cfg=await api('/api/ai');const d=await api('/api/dashbo
  view.innerHTML=`<div class="panel"><h3>Knowledge base</h3><p>${d.products} products · ${d.references} reference catalogues · ${d.pending_review} awaiting verification. The more approved catalogues you save, the more the app reuses automatically.</p></div>
  <div class="panel"><h3>AI provider (optional)</h3>
  <p class="muted">Works fully without AI: matching, storage and Word generation are local. Connect any OpenAI-compatible provider (OpenAI, Gemini-compatible endpoint, local Ollama/LM Studio) only if you want AI-drafted descriptions. Nothing is sent anywhere unless enabled here.</p>
+ <p><b>Ek click-e LLM select koro:</b><br>
+ <button class="btn small" onclick="aiPreset('free')">🆓 Free built-in (key nai)</button>
+ <button class="btn small alt" onclick="aiPreset('gemini')">Gemini</button>
+ <button class="btn small alt" onclick="aiPreset('groq')">Groq</button>
+ <button class="btn small alt" onclick="aiPreset('openai')">OpenAI</button>
+ <button class="btn small alt" onclick="aiPreset('ollama')">Ollama (local)</button></p>
+ <p class="muted">Default: free built-in LLM chalu ache, tai AI description ekhoni kaj korbe. Free LLM-e shudhu product-er nam/spec text jay, file jay na. Nijer key dile aro valo quality paben. AI kokhono spec/brand/model baniye bosabe na.</p>
  <label>Provider name</label><input id="aiProv" value="${esc(cfg.provider)}">
  <label>Base URL (e.g. https://api.openai.com/v1 or http://localhost:11434/v1)</label><input id="aiUrl" value="${esc(cfg.base_url)}">
  <label>Model</label><input id="aiModel" value="${esc(cfg.model)}">
@@ -452,3 +460,16 @@ function toolIcon(t){const n=t.name.toLowerCase();
  if(n.includes('pdf'))return'📕';if(n.includes('zip'))return'🗂️';if(n.includes('qr'))return'🔳';
  if(n.includes('password')||n.includes('protect'))return'🔐';if(n.includes('compare'))return'⚖️';
  return'🛠️'}
+
+async function aiImprove(pid,iid){status('LLM diye description + category sajachhi…');
+ const d=await api(`/api/projects/${pid}/items/${iid}/ai-improve`,{method:'POST'});
+ $('#d-'+iid).value=d.description;$('#c-'+iid).value=d.category;
+ status('AI sajano hoyeche ('+d.source+') — review kore Save korun')}
+function aiPreset(kind){const P={
+ free:['free-built-in','https://text.pollinations.ai','openai'],
+ gemini:['gemini','https://generativelanguage.googleapis.com/v1beta/openai','gemini-2.0-flash'],
+ groq:['groq','https://api.groq.com/openai/v1','llama-3.3-70b-versatile'],
+ openai:['openai','https://api.openai.com/v1','gpt-4o-mini'],
+ ollama:['ollama-local','http://localhost:11434/v1','llama3.1']}[kind];
+ $('#aiProv').value=P[0];$('#aiUrl').value=P[1];$('#aiModel').value=P[2];$('#aiOn').checked=true;
+ status(kind==='free'?'Free built-in LLM select hoyeche — key lagbe na, Save korun':'Preset bosano hoyeche — ekhon API key diye Save korun')}
