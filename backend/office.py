@@ -799,6 +799,77 @@ def create_doc(kind):
         return [p],f"Created {kind.upper()} document '{title}'.",None
     return h
 
+def pdf_sign(files,o):
+    import fitz; outs=[]
+    for f in files:
+        d=pdf_doc(f,o.get("password","")); page=d[int(o.get("page",len(d)))-1]
+        x,y=float(o.get("x",360)),float(o.get("y",720))
+        page.insert_text((x,y),o.get("signature","Signed"),fontsize=int(o.get("size",22)),
+                         fontname="tibo",color=(0.05,0.15,0.55))
+        page.draw_line(fitz.Point(x,y+8),fitz.Point(x+180,y+8),color=(0.05,0.15,0.55))
+        if o.get("date"): page.insert_text((x,y+26),str(o["date"]),fontsize=10)
+        p=outpath(stem(f)+"_signed.pdf"); d.save(p); outs.append(p)
+    return outs,"Signature stamped on selected page (visual signature, not a cryptographic digital signature).",None
+def pdf_redact(files,o):
+    import fitz; outs=[]; total=0
+    q=o.get("find","")
+    if not q: raise RuntimeError("Write the text to blacken/redact.")
+    for f in files:
+        d=pdf_doc(f,o.get("password",""))
+        for page in d:
+            for rect in page.search_for(q):
+                page.add_redact_annot(rect,fill=(0,0,0)); total+=1
+            page.apply_redactions()
+        p=outpath(stem(f)+"_redacted.pdf"); d.save(p,garbage=4,deflate=True); outs.append(p)
+    return outs,f"Redacted {total} occurrence(s) of the text — content underneath is removed, not just covered.",None
+def pdf_remove_metadata(files,o):
+    outs=[]
+    for f in files:
+        d=pdf_doc(f,o.get("password","")); d.set_metadata({})
+        p=outpath(stem(f)+"_no-metadata.pdf"); d.save(p); outs.append(p)
+    return outs,"All document metadata removed.",None
+def pdf_grayscale(files,o):
+    import fitz; outs=[]
+    for f in files:
+        d=pdf_doc(f,o.get("password","")); nd=fitz.open()
+        for page in d:
+            pix=page.get_pixmap(dpi=int(o.get("dpi",180)),colorspace=fitz.csGRAY)
+            np=nd.new_page(width=page.rect.width,height=page.rect.height)
+            np.insert_image(np.rect,pixmap=pix)
+        p=outpath(stem(f)+"_grayscale.pdf"); nd.save(p,deflate=True); outs.append(p)
+    return outs,"Converted to grayscale (pages rendered as images; text is no longer selectable).",None
+def pdf_reverse(files,o):
+    outs=[]
+    for f in files:
+        d=pdf_doc(f,o.get("password","")); d.select(list(range(len(d)-1,-1,-1)))
+        p=outpath(stem(f)+"_reversed.pdf"); d.save(p); outs.append(p)
+    return outs,"Page order reversed.",None
+def pdf_flatten(files,o):
+    import fitz; outs=[]
+    for f in files:
+        d=pdf_doc(f,o.get("password","")); nd=fitz.open()
+        for page in d:
+            pix=page.get_pixmap(dpi=int(o.get("dpi",200)))
+            np=nd.new_page(width=page.rect.width,height=page.rect.height)
+            np.insert_image(np.rect,pixmap=pix)
+        p=outpath(stem(f)+"_flattened.pdf"); nd.save(p,deflate=True); outs.append(p)
+    return outs,"Flattened: forms/annotations baked into page content.",None
+def qr_create(files,o):
+    from reportlab.graphics.barcode import qr
+    from reportlab.graphics.shapes import Drawing
+    from reportlab.graphics import renderPDF
+    from reportlab.pdfgen import canvas
+    text=o.get("text","https://office-studio.onrender.com")
+    p=outpath("qrcode.pdf"); c=canvas.Canvas(p,pagesize=(300,340))
+    d=Drawing(220,220); d.add(qr.QrCodeWidget(text))
+    renderPDF.draw(d,c,40,80); c.setFont("Helvetica",10); c.drawCentredString(150,55,text[:60]); c.save()
+    return [p],"QR code PDF created.",text
+def password_gen(files,o):
+    import secrets,string
+    n=int(o.get("length",16)); alphabet=string.ascii_letters+string.digits+"!@#$%&*"
+    pw="".join(secrets.choice(alphabet) for _ in range(n))
+    return [],"Strong random password generated (shown once, not stored).",pw
+
 # ---------- Registry ----------
 TOOLS={}
 def reg(cat,name,desc,accept,handler,options=None):
@@ -902,6 +973,14 @@ reg("File Management","File Info & Duplicates","Type, size, hash, duplicates",""
 reg("Document Creation","Create Word Document","Report with optional table","",create_doc("docx"),["title","body","table (CSV lines)"])
 reg("Document Creation","Create Letter","Business letter DOCX","",create_doc("letter"),["title","to","from","date","body"])
 reg("Document Creation","Create Excel Sheet","Formatted table + formulas","",create_doc("xlsx"),["title","table (CSV lines)"])
+reg("PDF Tools","Sign PDF","Stamp a signature",".pdf",pdf_sign,["signature","page","x","y","size","date"])
+reg("PDF Tools","Redact / Blacken PDF","Permanently remove matching text",".pdf",pdf_redact,["find"])
+reg("PDF Tools","Remove PDF Metadata","Privacy cleanup",".pdf",pdf_remove_metadata)
+reg("PDF Tools","Grayscale PDF","Black & white pages",".pdf",pdf_grayscale,["dpi"])
+reg("PDF Tools","Reverse PDF Pages","Last page first",".pdf",pdf_reverse)
+reg("PDF Tools","Flatten PDF","Bake forms/annotations",".pdf",pdf_flatten,["dpi"])
+reg("Document Creation","Create QR Code","QR code PDF","",qr_create,["text"])
+reg("File Management","Generate Password","Strong random password","",password_gen,["length"])
 reg("Document Creation","Create PDF from Text","Simple PDF report","",create_doc("pdf"),["title","body"])
 
 def run_tool(name, files, options):

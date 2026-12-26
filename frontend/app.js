@@ -228,9 +228,14 @@ VIEWS.office=async()=>{const tools=await api('/api/office/tools');window._tools=
  const cats=[...new Set(tools.map(t=>t.category))];
  view.innerHTML=`<div class="panel"><h3>🛠️ Office Tools (${tools.length} tools)</h3>
  <p class="muted">Upload files, pick a tool — or drop a file below and we'll suggest compatible tools. Multiple files = batch processing; failures are reported, never skipped silently.</p>
- <input id="toolSearch" placeholder="🔍 Search tools, e.g. pdf to word, ocr, compress"></div>
+ <input id="toolSearch" placeholder="🔍 Search tools, e.g. pdf to word, ocr, compress">
+ <h4>⭐ Popular tools</h4><div class="tool-grid">
+ ${['Split PDF','Merge PDFs','Compress PDF','PDF to Word','Word to PDF','OCR PDF to Text','Sign PDF','Redact / Blacken PDF']
+   .filter(n=>tools.some(t=>t.name===n)).map(n=>{const t=tools.find(x=>x.name===n);
+   return `<div class="tool" onclick="openTool('${esc(t.name)}')"><b>${toolIcon(t)} ${esc(t.name)}</b><small>${esc(t.description)}</small></div>`}).join('')}
+ </div></div>
  <div id="toolList">${cats.map(c=>`<h3 class="cat-title">${c}</h3><div class="tool-grid">
-  ${tools.filter(t=>t.category===c).map(t=>`<div class="tool" onclick="openTool('${esc(t.name)}')"><b>${esc(t.name)}</b><small>${esc(t.description)}</small></div>`).join('')}</div>`).join('')}</div>`;
+  ${tools.filter(t=>t.category===c).map(t=>`<div class="tool" onclick="openTool('${esc(t.name)}')"><b>${toolIcon(t)} ${esc(t.name)}</b><small>${esc(t.description)}</small></div>`).join('')}</div>`).join('')}</div>`;
  $('#toolSearch').oninput=e=>{const q=e.target.value.toLowerCase();
   document.querySelectorAll('.tool').forEach(el=>el.style.display=el.textContent.toLowerCase().includes(q)?'':'none')}};
 const MANUAL_TOOLS=['Split PDF','Merge PDFs','Rotate PDF Pages','Delete PDF Pages','Extract PDF Pages','Reorder PDF Pages'];
@@ -343,6 +348,7 @@ function wsRender(){const area=$('#wsArea');if(!area)return;setTimeout(()=>{if(w
  <label><input type="radio" name="splitMode" value="selectedOne" style="width:auto" onchange="wsSplitPreview()"> Select kora page gula <b>ekta</b> PDF-e</label><br>
  <label><input type="radio" name="splitMode" value="selectedEach" style="width:auto" onchange="wsSplitPreview()"> Select kora page gula <b>protteke alada</b> PDF</label><br>
  <label><input type="radio" name="splitMode" value="afterSelected" style="width:auto" onchange="wsSplitPreview()"> Select kora page-er <b>pore</b> split (2 vag)</label><br>
+ <label><input type="radio" name="splitMode" value="evenOdd" style="width:auto" onchange="wsSplitPreview()"> <b>Even / Odd</b> page alada alada (PDF24 style)</label><br>
  <label><input type="radio" name="splitMode" value="groups" checked style="width:auto" onchange="wsSplitPreview()"> Nijer group baniye split</label>
  <textarea id="wsGroups" rows="3" placeholder="Part 1: 1-3&#10;Part 2: 4-8" oninput="wsSplitPreview()"></textarea>
  <div id="splitPreview" class="panel" style="background:#f0f7ff"></div>
@@ -383,6 +389,8 @@ function wsSplitGroups(){const mode=document.querySelector('input[name=splitMode
  if(mode==='afterSelected'){const idx=WS.pages.findIndex(p=>WS.selected.has(p.key));
   if(idx<0)return[];return[mk('part-1.pdf',Array.from({length:idx+1},(_,i)=>i)),
    mk('part-2.pdf',Array.from({length:WS.pages.length-idx-1},(_,i)=>idx+1+i))].filter(g=>g.pages.length)}
+ if(mode==='evenOdd')return[mk('odd-pages.pdf',WS.pages.map((_,i)=>i).filter(i=>i%2===0)),
+  mk('even-pages.pdf',WS.pages.map((_,i)=>i).filter(i=>i%2===1))].filter(g=>g.pages.length);
  const groups=[];
  for(const ln of document.getElementById('wsGroups').value.split('\n').filter(Boolean)){
   const[name,range]=ln.split(':');const idxs=[];
@@ -435,3 +443,12 @@ function previewOutput(url,name){const box=$('#outPreview');
  box.innerHTML=/\.pdf$/i.test(name)
   ?`<iframe src="${url}" style="width:100%;height:480px;border:1px solid #c6d4e4;border-radius:10px"></iframe>`
   :`<img src="${url}" style="max-width:100%;border-radius:10px">`}
+
+function toolIcon(t){const n=t.name.toLowerCase();
+ if(n.includes('split')||n.includes('extract'))return'✂️';if(n.includes('merge'))return'🧩';
+ if(n.includes('compress'))return'🗜️';if(n.includes('sign'))return'✍️';if(n.includes('redact'))return'⬛';
+ if(n.includes('ocr'))return'🔎';if(n.includes('image')||n.includes('jpg')||n.includes('png'))return'🖼️';
+ if(n.includes('excel')||n.includes('csv'))return'📗';if(n.includes('word'))return'📘';
+ if(n.includes('pdf'))return'📕';if(n.includes('zip'))return'🗂️';if(n.includes('qr'))return'🔳';
+ if(n.includes('password')||n.includes('protect'))return'🔐';if(n.includes('compare'))return'⚖️';
+ return'🛠️'}
