@@ -181,7 +181,7 @@ async def excel_preview(file:UploadFile=File(...)):
 
 class ProjectCreate(BaseModel):
     name:str; excel_path:str=""; filename:str=""; sheet:str=""; mapping:dict={}
-    reference_id:str=""; template:str="classic"; manual_items:list=[]; extra_excels:list=[]
+    reference_id:str=""; template:str="classic"; manual_items:list=[]; extra_excels:list=[]; group_by_sheet:bool=False
 @app.post("/api/projects")
 def create_project(req:ProjectCreate):
     pid=db.uid()
@@ -191,7 +191,7 @@ def create_project(req:ProjectCreate):
     if req.manual_items:
         items=req.manual_items
     elif req.excel_path or req.extra_excels:
-      sources=([{"excel_path":req.excel_path,"sheet":req.sheet,"mapping":req.mapping}] if req.excel_path else [])+list(req.extra_excels)
+      sources=([{"excel_path":req.excel_path,"sheet":req.sheet,"mapping":req.mapping,"group":req.group_by_sheet}] if req.excel_path else [])+list(req.extra_excels)
       seen=set()
       for src in sources:
         if not src.get("excel_path") or not os.path.exists(src["excel_path"]): continue

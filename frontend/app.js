@@ -134,7 +134,7 @@ VIEWS.create=async()=>{const t=await api('/api/templates');
   status('Identifying products & searching saved knowledge…');
   const p=await api('/api/projects',{method:'POST',headers:{'Content-Type':'application/json'},
    body:JSON.stringify({name,excel_path:excelState?.excel_path||'',filename:excelState?.filename||'',
-    sheet:excelState?.sheet||'',mapping,extra_excels:window._extraExcels||[],reference_id:$('#catRef').value,template:$('#catTemplate').value})});
+    sheet:excelState?.sheet||'',mapping,extra_excels:window._extraExcels||[],group_by_sheet:!!window._groupFirst,reference_id:$('#catRef').value,template:$('#catTemplate').value})});
   openProject(p.id)};};
 
 async function openProject(pid){const p=await api('/api/projects/'+pid);window._proj=p;
