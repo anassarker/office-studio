@@ -98,7 +98,7 @@ async function openProject(pid){const p=await api('/api/projects/'+pid);window._
  <button class="btn alt" onclick="addItem('${p.id}')">➕ Add item</button>
  <button class="btn alt" onclick="go('library')">← Catalogue Library</button></div>
  <div id="genResult">${p.documents.map(d=>`<p>📄 <a href="/api/documents/${d.id}/download">${esc(d.filename)}</a> <span class="muted">${d.created_at.slice(0,16)} · QA: ${d.qa.products_expected} products, ${d.qa.images_embedded} images, missing: ${(d.qa.missing_products||[]).join(', ')||'none'}</span></p>`).join('')}</div></div>
- ${p.items.map((it,i)=>`<div class="panel" id="item-${it.id}">
+ ${(setTimeout(()=>restoreAutosave(p.id),50),'')}${p.items.map((it,i)=>`<div class="panel" id="item-${it.id}">
   <b>${i+1}. ${esc(it.name)}</b> <span class="badge b-${it.match_level}">${it.match_level} ${it.match_score?Math.round(it.match_score*100)+'%':''}</span>
   ${it.needs_review?'<span class="warn">needs review</span>':''}
   <div class="grid2"><div>
@@ -120,12 +120,17 @@ async function openProject(pid){const p=await api('/api/projects/'+pid);window._
   <button class="btn small alt" onclick="onlineSearch('${p.id}','${it.id}')">🌐 Online khujo</button>
   <button class="btn small danger" onclick="delItem('${p.id}','${it.id}')">Remove</button>
   <div id="online-${it.id}"></div></div>`).join('')}`;}
+/*restore hook*/
 async function saveItem(pid,iid){const specs=$('#s-'+iid).value.split('\n').filter(Boolean).map(l=>{const[i,...r]=l.split(':');return{key:i.trim(),value:r.join(':').trim()}});
  await api(`/api/projects/${pid}/items/${iid}`,{method:'PUT',headers:{'Content-Type':'application/json'},
  body:JSON.stringify({name:$('#n-'+iid).value,category:$('#c-'+iid).value,brand:$('#b-'+iid).value,model:$('#m-'+iid).value,
  quantity:$('#q-'+iid).value,unit:$('#u-'+iid).value,description:$('#d-'+iid).value,specs})});status('Item saved')}
-async function describeItem(pid,iid){status('Drafting description (facts only, nothing invented)…');
- const d=await api(`/api/projects/${pid}/items/${iid}/describe`,{method:'POST'});$('#d-'+iid).value=d.description;status('Draft ready — '+d.source)}
+async function describeItem(pid,iid){status('AI description likhche…');
+ try{const t=await aiBrowser('Write a professional 2-3 sentence catalogue description. Never invent specs, brands or models. Product: '+
+  $('#n-'+iid).value+'\nSpecs:\n'+$('#s-'+iid).value);
+  $('#d-'+iid).value=t;await saveItem(pid,iid);status('🤖 AI description save hoyeche');return}catch(e){}
+ const d=await api(`/api/projects/${pid}/items/${iid}/describe`,{method:'POST'});
+ $('#d-'+iid).value=d.description;status('Draft ready — '+d.source)}
 async function delItem(pid,iid){await api(`/api/projects/${pid}/items/${iid}`,{method:'DELETE'});openProject(pid)}
 async function addItem(pid){const name=prompt('Product name');if(!name)return;
  await api(`/api/projects/${pid}/items`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});openProject(pid)}
@@ -195,27 +200,15 @@ async function delImage(id){await api('/api/images/'+id,{method:'DELETE'});VIEWS
 
 VIEWS.ai=async()=>{const cfg=await api('/api/ai');const d=await api('/api/dashboard');
  view.innerHTML=`<div class="panel"><h3>Knowledge base</h3><p>${d.products} products · ${d.references} reference catalogues · ${d.pending_review} awaiting verification. The more approved catalogues you save, the more the app reuses automatically.</p></div>
- <div class="panel"><h3>AI provider (optional)</h3>
- <p class="muted">Works fully without AI: matching, storage and Word generation are local. Connect any OpenAI-compatible provider (OpenAI, Gemini-compatible endpoint, local Ollama/LM Studio) only if you want AI-drafted descriptions. Nothing is sent anywhere unless enabled here.</p>
- <p><b>Ek click-e LLM select koro:</b><br>
- <button class="btn small" onclick="aiPreset('free')">🆓 Free built-in (key nai)</button>
- <button class="btn small alt" onclick="aiPreset('gemini')">Gemini</button>
- <button class="btn small alt" onclick="aiPreset('openrouter')">OpenRouter</button>
- <button class="btn small alt" onclick="aiPreset('groq')">Groq</button>
- <button class="btn small alt" onclick="aiPreset('openai')">OpenAI</button>
- <button class="btn small alt" onclick="aiPreset('ollama')">Ollama (local)</button></p>
- <p class="muted">Default: free built-in LLM chalu ache, tai AI description ekhoni kaj korbe. Free LLM-e shudhu product-er nam/spec text jay, file jay na. Nijer key dile aro valo quality paben. AI kokhono spec/brand/model baniye bosabe na.</p>
- <label>Provider name</label><input id="aiProv" value="${esc(cfg.provider)}">
- <label>Base URL (e.g. https://api.openai.com/v1 or http://localhost:11434/v1)</label><input id="aiUrl" value="${esc(cfg.base_url)}">
- <label>Model</label><input id="aiModel" value="${esc(cfg.model)}">
- <label>API key ${cfg.has_key?'(saved — leave blank to keep)':''}</label><input id="aiKey" type="password">
- <label><input type="checkbox" id="aiOn" style="width:auto" ${cfg.enabled?'checked':''}> Enable AI descriptions</label><br>
- <button class="btn" onclick="saveAI()">Save</button> <button class="btn alt" onclick="testAI()">Test connection</button>
- <span id="aiMsg"></span></div>`};
+ <div class="panel"><h3>🤖 AI (free, key lagbe na)</h3>
+ <p class="muted">AI description apnar browser thekei free LLM diye chole — kono key bosate hobe na, kichu set korte hobe na. AI kokhono spec/brand/model baniye bosabe na. Kaj autosave hoye thake.</p>
+ <button class="btn" onclick="testAI()">AI test koro</button> <span id="aiMsg"></span></div>`};
 async function saveAI(){await api('/api/ai',{method:'PUT',headers:{'Content-Type':'application/json'},
  body:JSON.stringify({provider:$('#aiProv').value,base_url:$('#aiUrl').value,model:$('#aiModel').value,
  api_key:$('#aiKey').value,enabled:$('#aiOn').checked?1:0})});status('AI settings saved')}
-async function testAI(){$('#aiMsg').textContent='Testing…';const d=await api('/api/ai/test',{method:'POST'});
+async function testAI(){$('#aiMsg').textContent='Testing…';
+ try{const t=await aiBrowser('Reply with exactly: AI ready');$('#aiMsg').textContent='✅ '+t.slice(0,60)}
+ catch(e){$('#aiMsg').textContent='⚠️ Free LLM ekhon busy, ektu pore abar try korun'}}
  $('#aiMsg').textContent=d.ok?'✅ Connected: '+d.response:'⚠️ '+d.detail}
 
 VIEWS.history=async()=>{const h=await api('/api/history');const ps=await api('/api/projects');
@@ -479,7 +472,17 @@ function toolIcon(t){const n=t.name.toLowerCase();
  if(n.includes('password')||n.includes('protect'))return'🔐';if(n.includes('compare'))return'⚖️';
  return'🛠️'}
 
-async function aiImprove(pid,iid){status('LLM diye description + category sajachhi…');
+async function aiImprove(pid,iid){status('LLM diye sajachhi…');
+ try{const prompt='You write product catalogue text. Never invent specs, brands, models or certifications. '+
+  'Reply ONLY JSON {"description":"...","category":"..."} with a professional 2-3 sentence description and a short category.\n'+
+  'Product: '+$('#n-'+iid).value+'\nBrand: '+$('#b-'+iid).value+' Model: '+$('#m-'+iid).value+
+  '\nSpecs:\n'+$('#s-'+iid).value+'\nCurrent description: '+$('#d-'+iid).value;
+  const t=await aiBrowser(prompt);const j=JSON.parse(t.match(/\{[\s\S]*\}/)[0]);
+  $('#d-'+iid).value=j.description;if(j.category)$('#c-'+iid).value=j.category;
+  await saveItem(pid,iid);status('✨ AI sajiye save koreche — review korun');return}catch(e){}
+ const d=await api(`/api/projects/${pid}/items/${iid}/ai-improve`,{method:'POST'});
+ $('#d-'+iid).value=d.description;$('#c-'+iid).value=d.category;await saveItem(pid,iid);
+ status('AI sajano hoyeche ('+d.source+') — save hoyeche')}
  const d=await api(`/api/projects/${pid}/items/${iid}/ai-improve`,{method:'POST'});
  $('#d-'+iid).value=d.description;$('#c-'+iid).value=d.category;
  status('AI sajano hoyeche ('+d.source+') — review kore Save korun')}
@@ -563,3 +566,23 @@ function filterTools(group,btn){document.querySelectorAll('#toolTabs button').fo
   const t=window._tools.find(x=>el.textContent.includes(x.name));
   el.style.display=(group==='All'||(t&&toolGroup(t)===group))?'':'none'});
  document.querySelectorAll('#toolList .cat-title').forEach(h=>h.style.display=group==='All'?'':'none')}
+
+/* Free LLM from the user's own browser (no key, own network limit) */
+async function aiBrowser(prompt){
+ const url='https://text.pollinations.ai/'+encodeURIComponent(prompt.slice(0,1800))+'?model=openai';
+ const r=await fetch(url); const t=(await r.text()).trim();
+ if(!r.ok||!t||/free limit|payment required/i.test(t)) throw new Error('free LLM busy');
+ return t}
+/* Autosave: review edits survive reload / server restart */
+document.addEventListener('input',e=>{
+ if(!window._proj||!e.target.id||!/^[ncbmqsu d]-/.test(e.target.id))return;
+ const data={pid:window._proj.id,at:Date.now(),fields:{}};
+ document.querySelectorAll('#view input[id],#view textarea[id]').forEach(el=>data.fields[el.id]=el.value);
+ try{localStorage.setItem('os_autosave',JSON.stringify(data));
+  status('💾 Autosaved '+new Date().toLocaleTimeString())}catch(_){}});
+function restoreAutosave(pid){
+ try{const d=JSON.parse(localStorage.getItem('os_autosave')||'null');
+  if(!d||d.pid!==pid)return;
+  let n=0;Object.entries(d.fields).forEach(([id,v])=>{const el=document.getElementById(id);
+   if(el&&el.value!==v){el.value=v;n++}});
+  if(n)status('💾 Autosave theke '+n+' ta edit restore hoyeche')}catch(_){}}
