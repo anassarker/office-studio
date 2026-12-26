@@ -934,6 +934,173 @@ def pdf_form_fill(files,o):
         p=outpath(stem(f)+"_filled.pdf"); d.save(p); outs.append(p)
     return outs,"Form fields listed"+(" and filled." if o.get("field") else ". Fill by giving field + value."),"\n".join(info)
 
+def pdf_alternate(files,o):
+    import fitz
+    if len(files)<2: raise RuntimeError("Upload at least 2 PDFs to alternate/mix pages.")
+    docs=[pdf_doc(f,o.get("password","")) for f in files]; out=fitz.open()
+    for i in range(max(len(d) for d in docs)):
+        for d in docs:
+            if i<len(d): out.insert_pdf(d,from_page=i,to_page=i)
+    p=outpath("alternated-mixed.pdf"); out.save(p)
+    return [p],f"Wove pages from {len(files)} PDFs into {len(out)} pages.",None
+def pdf_split_bookmarks(files,o):
+    import fitz; outs=[]
+    for f in files:
+        d=pdf_doc(f,o.get("password","")); toc=d.get_toc()
+        if not toc: raise RuntimeError("This PDF has no bookmarks to split by.")
+        starts=sorted(set(t[2]-1 for t in toc if t[2]>=1))
+        for i,st in enumerate(starts):
+            en=(starts[i+1]-1) if i+1<len(starts) else len(d)-1
+            nd=fitz.open(); nd.insert_pdf(d,from_page=st,to_page=en)
+            title=[t[1] for t in toc if t[2]-1==st][0]
+            p=outpath(re.sub(r"[^\w\- ]","_",title)[:50]+".pdf"); nd.save(p); outs.append(p)
+    return outs,f"Split by bookmarks into {len(outs)} PDFs.",None
+def pdf_header_footer(files,o):
+    outs=[]
+    for f in files:
+        d=pdf_doc(f,o.get("password",""))
+        for i,page in enumerate(d):
+            if o.get("header"): page.insert_text((50,32),str(o["header"]),fontsize=10,color=(0.3,0.3,0.3))
+            foot=str(o.get("footer","")).replace("{page}",str(i+1)).replace("{total}",str(len(d)))
+            if foot: page.insert_text((50,page.rect.height-28),foot,fontsize=10,color=(0.3,0.3,0.3))
+        p=outpath(stem(f)+"_header-footer.pdf"); d.save(p); outs.append(p)
+    return outs,"Header/footer applied. Use {page} and {total} in footer text.",None
+def pdf_bates(files,o):
+    outs=[]; n=int(o.get("start",1)); prefix=o.get("prefix","")
+    for f in files:
+        d=pdf_doc(f,o.get("password",""))
+        for page in d:
+            page.insert_text((page.rect.width-150,page.rect.height-28),f"{prefix}{n:06d}",fontsize=10)
+            n+=1
+        p=outpath(stem(f)+"_bates.pdf"); d.save(p); outs.append(p)
+    return outs,"Bates numbering applied across files in order.",None
+def pdf_nup(files,o):
+    import fitz,math; outs=[]; per=int(o.get("per_sheet",2))
+    cols=1 if per==1 else 2; rows=math.ceil(per/cols)
+    for f in files:
+        d=pdf_doc(f,o.get("password","")); nd=fitz.open()
+        W,H=(842,595) if per==2 else (595,842)
+        for i in range(0,len(d),per):
+            page=nd.new_page(width=W,height=H)
+            for j in range(per):
+                if i+j>=len(d): break
+                cw,ch=W/cols,H/rows; x=(j%cols)*cw; y=(j//cols)*ch
+                page.show_pdf_page(fitz.Rect(x+8,y+8,x+cw-8,y+ch-8),d,i+j)
+        p=outpath(stem(f)+f"_{per}up.pdf"); nd.save(p); outs.append(p)
+    return outs,f"{per} pages per sheet layout created.",None
+def pdf_booklet(files,o):
+    import fitz; outs=[]
+    for f in files:
+        d=pdf_doc(f,o.get("password","")); n=len(d)
+        total=((n+3)//4)*4; order=[]
+        lo,hi=0,total-1
+        while lo<hi:
+            order+=[hi,lo,lo+1,hi-1]; lo+=2; hi-=2
+        nd=fitz.open()
+        for idx in order:
+            if idx<n: nd.insert_pdf(d,from_page=idx,to_page=idx)
+            else: nd.new_page(width=d[0].rect.width,height=d[0].rect.height)
+        p=outpath(stem(f)+"_booklet-order.pdf"); nd.save(p); outs.append(p)
+    return outs,"Pages reordered for booklet printing (print double-sided, fold & staple).",None
+def pdf_resize_pages(files,o):
+    import fitz; outs=[]; sizes={"a4":(595,842),"a5":(420,595),"letter":(612,792),"legal":(612,1008)}
+    W,H=sizes.get(str(o.get("size","a4")).lower(),(595,842))
+    for f in files:
+        d=pdf_doc(f,o.get("password","")); nd=fitz.open()
+        for i in range(len(d)):
+            page=nd.new_page(width=W,height=H)
+            page.show_pdf_page(fitz.Rect(24,24,W-24,H-24),d,i)
+        p=outpath(stem(f)+"_resized.pdf"); nd.save(p); outs.append(p)
+    return outs,f"All pages resized to {str(o.get('size','A4')).upper()} with margins.",None
+def pdf_flip(files,o):
+    import fitz; outs=[]
+    for f in files:
+        d=pdf_doc(f,o.get("password","")); nd=fitz.open()
+        for page in d:
+            pix=page.get_pixmap(dpi=170); im=Image.open(io.BytesIO(pix.tobytes("png")))
+            im=ImageOps.mirror(im) if o.get("direction")!="vertical" else ImageOps.flip(im)
+            np=nd.new_page(width=page.rect.width,height=page.rect.height)
+            buf=io.BytesIO(); im.save(buf,"PNG"); np.insert_image(np.rect,stream=buf.getvalue())
+        p=outpath(stem(f)+"_flipped.pdf"); nd.save(p); outs.append(p)
+    return outs,"Pages mirrored.",None
+def pdf_remove_annotations(files,o):
+    outs=[]; n=0
+    for f in files:
+        d=pdf_doc(f,o.get("password",""))
+        for page in d:
+            for a in list(page.annots() or []): page.delete_annot(a); n+=1
+        p=outpath(stem(f)+"_no-annotations.pdf"); d.save(p); outs.append(p)
+    return outs,f"Removed {n} annotation(s).",None
+def pdf_remove_blank(files,o):
+    outs=[]; removed=0
+    for f in files:
+        d=pdf_doc(f,o.get("password","")); keep=[]
+        for i,page in enumerate(d):
+            if page.get_text().strip() or page.get_images(): keep.append(i)
+            else: removed+=1
+        if keep: d.select(keep)
+        p=outpath(stem(f)+"_no-blank.pdf"); d.save(p); outs.append(p)
+    return outs,f"Removed {removed} blank page(s).",None
+def pdf_add_blank(files,o):
+    outs=[]
+    for f in files:
+        d=pdf_doc(f,o.get("password","")); pos=int(o.get("after_page",len(d)))
+        d.new_page(pno=min(pos,len(d)),width=d[0].rect.width,height=d[0].rect.height)
+        p=outpath(stem(f)+"_blank-added.pdf"); d.save(p); outs.append(p)
+    return outs,"Blank page inserted.",None
+def pdf_overlay(files,o):
+    import fitz
+    if len(files)<2: raise RuntimeError("Upload base PDF first, overlay PDF second.")
+    base=pdf_doc(files[0],o.get("password","")); over=pdf_doc(files[1],o.get("password",""))
+    for i,page in enumerate(base):
+        page.show_pdf_page(page.rect,over,min(i,len(over)-1))
+    p=outpath("overlaid.pdf"); base.save(p)
+    return [p],"Second PDF overlaid on the first, page by page.",None
+def pdf_sanitize(files,o):
+    outs=[]
+    for f in files:
+        d=pdf_doc(f,o.get("password","")); d.set_metadata({})
+        for page in d:
+            for a in list(page.annots() or []): page.delete_annot(a)
+        try:
+            for i in range(d.embfile_count()): d.embfile_del(0)
+        except Exception: pass
+        p=outpath(stem(f)+"_sanitized.pdf"); d.save(p,garbage=4,deflate=True,clean=True); outs.append(p)
+    return outs,"Sanitized: metadata, annotations and embedded files removed.",None
+def pdf_single_page(files,o):
+    import fitz; outs=[]
+    for f in files:
+        d=pdf_doc(f,o.get("password","")); W=max(pg.rect.width for pg in d)
+        H=sum(pg.rect.height for pg in d); nd=fitz.open(); page=nd.new_page(width=W,height=H); y=0
+        for i,pg in enumerate(d):
+            page.show_pdf_page(fitz.Rect(0,y,W,y+pg.rect.height),d,i); y+=pg.rect.height
+        p=outpath(stem(f)+"_single-page.pdf"); nd.save(p); outs.append(p)
+    return outs,"All pages stacked into one tall page.",None
+def pdf_invert(files,o):
+    import fitz; outs=[]
+    for f in files:
+        d=pdf_doc(f,o.get("password","")); nd=fitz.open()
+        for page in d:
+            pix=page.get_pixmap(dpi=170); im=ImageOps.invert(Image.open(io.BytesIO(pix.tobytes("png"))).convert("RGB"))
+            np=nd.new_page(width=page.rect.width,height=page.rect.height)
+            buf=io.BytesIO(); im.save(buf,"PNG"); np.insert_image(np.rect,stream=buf.getvalue())
+        p=outpath(stem(f)+"_inverted.pdf"); nd.save(p); outs.append(p)
+    return outs,"Colours inverted (dark-mode style).",None
+def pdf_bookmarks(files,o):
+    outs=[]
+    for f in files:
+        d=pdf_doc(f,o.get("password",""))
+        if o.get("bookmarks"):
+            toc=[]
+            for ln in str(o["bookmarks"]).splitlines():
+                if ":" in ln:
+                    title,pg=ln.rsplit(":",1)
+                    try: toc.append([1,title.strip(),int(pg)])
+                    except Exception: pass
+            if toc: d.set_toc(toc)
+        p=outpath(stem(f)+"_bookmarks.pdf"); d.save(p); outs.append(p)
+    return outs,"Bookmarks set. Format per line: Title: page-number",str(pdf_doc(files[0]).get_toc()) if files else None
+
 # ---------- Registry ----------
 TOOLS={}
 def reg(cat,name,desc,accept,handler,options=None):
@@ -1051,6 +1218,22 @@ reg("PDF Tools","AI Summarizer","LLM summary of a document",".pdf,.docx,.txt",ai
 reg("PDF Tools","AI Translate","Translate document/text",".pdf,.docx,.txt",ai_text_tool("translate"),["language","text"])
 reg("PDF Tools","HTML / Webpage to PDF","URL or HTML file to PDF",".html",html_to_pdf,["url"])
 reg("PDF Tools","PDF Form Filler","List & fill form fields",".pdf",pdf_form_fill,["field","value"])
+reg("PDF Tools","Alternate & Mix PDFs","Weave pages from files",".pdf",pdf_alternate)
+reg("PDF Tools","Split by Bookmarks","Split at outline entries",".pdf",pdf_split_bookmarks)
+reg("PDF Tools","Header & Footer","Text on every page",".pdf",pdf_header_footer,["header","footer"])
+reg("PDF Tools","Bates Numbering","Legal page stamps",".pdf",pdf_bates,["prefix","start"])
+reg("PDF Tools","N-up Layout","2/4 pages per sheet",".pdf",pdf_nup,["per_sheet"])
+reg("PDF Tools","Booklet Order","Fold & staple order",".pdf",pdf_booklet)
+reg("PDF Tools","Resize Pages","A4/A5/Letter/Legal",".pdf",pdf_resize_pages,["size"])
+reg("PDF Tools","Flip PDF Pages","Mirror pages",".pdf",pdf_flip,["direction"])
+reg("PDF Tools","Remove Annotations","Clean comments/marks",".pdf",pdf_remove_annotations)
+reg("PDF Tools","Remove Blank Pages","Drop empty pages",".pdf",pdf_remove_blank)
+reg("PDF Tools","Add Blank Page","Insert empty page",".pdf",pdf_add_blank,["after_page"])
+reg("PDF Tools","Overlay PDFs","Lay one PDF over another",".pdf",pdf_overlay)
+reg("PDF Tools","Sanitize PDF","Remove risky content",".pdf",pdf_sanitize)
+reg("PDF Tools","PDF to Single Page","One tall page",".pdf",pdf_single_page)
+reg("PDF Tools","Invert PDF Colors","Dark mode pages",".pdf",pdf_invert)
+reg("PDF Tools","PDF Bookmarks","Create outline",".pdf",pdf_bookmarks,["bookmarks (Title: page per line)"])
 reg("Document Creation","Create PDF from Text","Simple PDF report","",create_doc("pdf"),["title","body"])
 
 def run_tool(name, files, options):
