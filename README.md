@@ -1,4 +1,4 @@
-# AI Catalogue Maker + Office Tools + Visual Page Workspace
+# Office Studio — AI Catalogue Maker + Office Tools + Visual Page Workspace
 
 One local, private office platform. Your catalogues, products and files never leave this computer unless you enable a cloud AI provider yourself.
 

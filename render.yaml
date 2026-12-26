@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: ai-catalogue-maker
+    name: office-studio
     runtime: docker
     plan: free
     branch: main

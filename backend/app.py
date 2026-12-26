@@ -9,7 +9,7 @@ from docx_gen import generate, TEMPLATES
 import ai_provider
 
 db.init()
-app=FastAPI(title="AI Catalogue Maker + Office Tools")
+app=FastAPI(title="Office Studio")
 BASE=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MAX_MB=100
 ALLOWED_REF={".docx",".doc",".pdf",".jpg",".jpeg",".png",".txt"}
@@ -21,7 +21,7 @@ async def save_upload(up, folder):
     open(path,"wb").write(data); return path,name,len(data)
 
 @app.get("/health")
-def health(): return {"ok":True,"app":"AI Catalogue Maker + Office Tools"}
+def health(): return {"ok":True,"app":"Office Studio"}
 @app.get("/api/dashboard")
 def dashboard():
     def c(sql): return db.row(sql)["c"]
