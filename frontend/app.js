@@ -82,11 +82,12 @@ VIEWS.create=async()=>{const t=await api('/api/templates');
  xlDrop.ondrop=e=>{e.preventDefault();xlDrop.classList.remove('over');handleExcelFiles(e.dataTransfer.files)};
  $('#xlFile').onchange=e=>handleExcelFiles(e.target.files);
  async function handleExcelFiles(fileList){const files=[...fileList];if(!files.length)return;
-  window._extraExcels=[];
+  window._extraExcels=[];window._excelSources=[];
   for(let i=1;i<files.length;i++){const fd=new FormData();fd.append('file',files[i]);
    try{const pv=await api('/api/excel/preview',{method:'POST',body:fd});
-    const sn=Object.keys(pv.sheets)[0];
-    window._extraExcels.push({excel_path:pv.excel_path,sheet:sn,mapping:pv.sheets[sn].suggested_mapping})}catch(e){}}
+    Object.keys(pv.sheets).forEach(sn=>window._excelSources.push(
+     {excel_path:pv.excel_path,sheet:sn,mapping:pv.sheets[sn].suggested_mapping,
+      label:files[i].name+' › '+sn,rows:pv.sheets[sn].total_rows}))}catch(e){}}
   const fd=new FormData();fd.append('file',files[0]);
   status('Reading Excel…');excelState=await api('/api/excel/preview',{method:'POST',body:fd});
   const sheetNames=Object.keys(excelState.sheets),sh=excelState.sheets[sheetNames[0]];
@@ -98,9 +99,38 @@ VIEWS.create=async()=>{const t=await api('/api/templates');
      ${sh.headers.map((h,i)=>`<option value="${i}" ${sh.suggested_mapping[f]===i?'selected':''}>${esc(h||('Column '+(i+1)))}</option>`).join('')}</select>`).join('')}
    <h4>Preview</h4><div style="overflow:auto"><table><tr>${sh.headers.map(h=>`<th>${esc(h)}</th>`).join('')}</tr>
    ${sh.rows.slice(0,8).map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table></div>`;
+  Object.keys(excelState.sheets).forEach(sn=>window._excelSources.unshift(
+   {excel_path:excelState.excel_path,sheet:sn,mapping:excelState.sheets[sn].suggested_mapping,
+    label:files[0].name+' › '+sn,rows:excelState.sheets[sn].total_rows}));
+  $('#xlArea').innerHTML+=`<h4>Sheet group select koro</h4>
+   ${window._excelSources.map((src,i)=>`<label style="display:block">
+    <input type="checkbox" class="sheetChk" value="${i}" checked style="width:auto">
+    📑 ${esc(src.label)} <span class="muted">(${src.rows} item)</span></label>`).join('')}
+   <label style="display:block;margin-top:8px"><input type="radio" name="sheetMode" value="group" checked style="width:auto">
+    Ek catalogue, sheet onujayi <b>group</b> kore</label>
+   <label style="display:block"><input type="radio" name="sheetMode" value="separate" style="width:auto">
+    Prottek sheet-er jonno <b>alada catalogue</b></label>`;
   $('#sheetSel').onchange=ev=>{excelState.sheet=ev.target.value}};
  $('#createBtn').onclick=async()=>{const name=$('#catName').value.trim()||'Untitled Catalogue';
-  const mapping={};document.querySelectorAll('[data-field]').forEach(s=>{if(s.value!=='')mapping[s.dataset.field]=+s.value});
+  const checked=[...document.querySelectorAll('.sheetChk:checked')].map(c=>window._excelSources[+c.value]);
+  const mode=document.querySelector('input[name=sheetMode]:checked')?.value||'group';
+  if(checked.length&&mode==='separate'){
+   status(checked.length+' ta catalogue banachhi (sheet onujayi)…');let first=null;
+   for(const src of checked){
+    const p=await api('/api/projects',{method:'POST',headers:{'Content-Type':'application/json'},
+     body:JSON.stringify({name:name+' — '+src.sheet,excel_path:src.excel_path,filename:src.label,
+      sheet:src.sheet,mapping:src.mapping,extra_excels:[],
+      reference_id:$('#catRef').value,template:$('#catTemplate').value})});
+    if(!first)first=p}
+   status(checked.length+' ta catalogue toiri — Catalogue Library-te shob ache');
+   openProject(first.id);return}
+  if(checked.length){
+   window._extraExcels=checked.slice(1).map(src=>({...src,group:true}));
+   excelState.excel_path=checked[0].excel_path;excelState.sheet=checked[0].sheet;
+   excelState.filename=checked[0].label;
+   window._groupFirst=true}
+  let mapping={};document.querySelectorAll('[data-field]').forEach(s=>{if(s.value!=='')mapping[s.dataset.field]=+s.value});
+  if(checked.length) mapping=checked[0].mapping;
   status('Identifying products & searching saved knowledge…');
   const p=await api('/api/projects',{method:'POST',headers:{'Content-Type':'application/json'},
    body:JSON.stringify({name,excel_path:excelState?.excel_path||'',filename:excelState?.filename||'',

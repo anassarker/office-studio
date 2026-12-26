@@ -216,7 +216,7 @@ def create_project(req:ProjectCreate):
                     if mm: specs.append({"key":mm.group(1).strip(),"value":mm.group(2).strip()})
                     elif part.strip(): specs.append({"key":"Specification","value":part.strip()})
             items.append({"name":nm,"quantity":get("quantity"),"unit":get("unit"),
-                "category":get("category"),"brand":get("brand"),"model":get("model"),
+                "category":get("category") or (src.get("sheet","") if src.get("group") else ""),"brand":get("brand"),"model":get("model"),
                 "origin":get("origin"),"specs":specs,
                 "duplicate":normalize(nm) in seen})
             seen.add(normalize(nm))
