@@ -231,6 +231,9 @@ def create_project(req:ProjectCreate):
             man=man or match["manufacturer"]; org=org or match["origin"]
             im=db.row("SELECT id FROM product_images WHERE product_id=? LIMIT 1",(match["id"],))
             img=im["id"] if im else None
+        if not img and match:  # similar item -> reuse its saved image
+            im=db.row("SELECT id FROM product_images WHERE product_id=? LIMIT 1",(match["id"],))
+            img=im["id"] if im else None
         needs=0 if (lv=="exact" and desc and specs) else 1
         db.execute("INSERT INTO project_items VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (db.uid(),pid,pos,it["name"],it.get("quantity",""),it.get("unit",""),cat,desc,json.dumps(specs),

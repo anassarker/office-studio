@@ -102,13 +102,20 @@ def extract_docx(path, source_name):
         "tables": len(doc.tables), "paragraphs": len(doc.paragraphs),
     }
     # images
-    image_ids=[]
-    for rel in doc.part.rels.values():
+    image_ids=[]; rel_image={}
+    for rid,rel in doc.part.rels.items():
         if "image" in rel.reltype:
             try:
                 img=save_image_bytes(rel.target_part.blob, os.path.basename(rel.target_ref), source=source_name)
-                image_ids.append(img["id"])
+                image_ids.append(img["id"]); rel_image[rid]=img["id"]
             except Exception: pass
+    def blips(el):
+        out=[]
+        for b in el.iter():
+            if b.tag.endswith("}blip"):
+                rid=b.get("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}embed")
+                if rid in rel_image: out.append(rel_image[rid])
+        return out
     # walk body in order: headings start products
     products=[]; current=None; texts=[]
     from docx.table import Table
@@ -117,23 +124,54 @@ def extract_docx(path, source_name):
     for child in body.iterchildren():
         if child.tag.endswith("}p"):
             p=Paragraph(child,doc); t=p.text.strip()
-            if not t: continue
+            if not t:
+                for iid in blips(child):
+                    if current and not current.get("image_id"): current["image_id"]=iid
+                continue
             texts.append(t)
             style=(p.style.name or "").lower() if p.style else ""
             is_heading = style.startswith("heading") or style=="title"
             # heuristic heading: short, bold, title-case, no period
-            if not is_heading and len(t)<=70 and not t.endswith(".") and p.runs and all(r.bold for r in p.runs if r.text.strip()):
-                is_heading=True
+            if not is_heading and len(t)<=90 and not t.endswith(".") and p.runs:
+                bold_chars=sum(len(r.text) for r in p.runs if r.bold)
+                if bold_chars>=max(3,len(t)*0.6): is_heading=True
+                elif re.match(r"^(item\s*)?\d{1,3}[.)\-]\s+\S",t,re.I) and len(t)<=90: is_heading=True
+                elif t.isupper() and 3<=len(t)<=70: is_heading=True
             if is_heading and len(t)>=3 and t.lower() not in ("contents","index","catalogue","catalog"):
                 if current: products.append(current)
-                current={"name":t,"desc":[],"spec_lines":[]}
+                current={"name":re.sub(r"^(item\s*)?\d{1,3}[.)\-]\s+","",t,flags=re.I),"desc":[],"spec_lines":[],"image_id":None}
             elif current:
                 if SPEC_RE.match(t): current["spec_lines"].append(t)
                 else: current["desc"].append(t)
+            for iid in blips(child):
+                if current and not current.get("image_id"): current["image_id"]=iid
         elif child.tag.endswith("}tbl"):
             tbl=Table(child,doc)
             rows=[[c.text.strip() for c in r.cells] for r in tbl.rows]
             for r in rows: texts.append(" | ".join(r))
+            # table where each row is an item (tender/catalogue list)
+            hdr=[h.lower() for h in rows[0]] if rows else []
+            name_col=next((i for i,h in enumerate(hdr)
+                if any(k in h for k in ("item name","product name","name of","description of item","item description"))),None)
+            if name_col is None and len(hdr)>=3 and any("spec" in h for h in hdr):
+                name_col=next((i for i,h in enumerate(hdr) if "name" in h or "item" in h),None)
+            if name_col is not None and len(rows)>2:
+                if current: products.append(current); current=None
+                for ri,r in enumerate(rows[1:],1):
+                    if name_col>=len(r) or len(r[name_col])<3: continue
+                    if r[name_col].lower() in ("total","grand total"): continue
+                    specs=[f"{rows[0][ci]}: {r[ci]}" for ci in range(len(r))
+                           if ci!=name_col and ci<len(rows[0]) and r[ci] and rows[0][ci]
+                           and not any(k in hdr[ci] for k in ("sl","s/n","no.","qty","quantity","unit","price","rate","amount"))]
+                    img=None
+                    try:
+                        bl=blips(tbl.rows[ri]._tr)
+                        if bl: img=bl[0]
+                    except Exception: pass
+                    products.append({"name":r[name_col][:120],"desc":[],"spec_lines":specs,"image_id":img})
+                continue
+            for iid in blips(child):
+                if current and not current.get("image_id"): current["image_id"]=iid
             if current:
                 for r in rows:
                     if len(r)>=2 and r[0] and r[1] and r[0].lower() not in ("specification","parameter","item","feature"):
@@ -150,7 +188,7 @@ def extract_docx(path, source_name):
         # skip cover-ish first entry with no desc/specs when others exist
         if i==0 and len(products)>1 and not desc and not specs: continue
         p=upsert_product(pr["name"],desc,specs,source=source_name,
-                         image_id=image_ids[len(saved)] if len(saved)<len(image_ids) else None,**meta)
+                         image_id=pr.get("image_id"),**meta)
         if p: saved.append(p)
     profile["products_detected"]=len(saved); profile["images_extracted"]=len(image_ids)
     profile["avg_desc_words"]= int(sum(len((p['description'] or '').split()) for p in saved)/max(1,len(saved)))
@@ -201,7 +239,7 @@ def products_from_text(full, source_name, image_ids=None):
         if not pr["desc"] and not pr["spec_lines"]: continue
         specs,meta=parse_specs_lines(pr["spec_lines"])
         p=upsert_product(pr["name"]," ".join(pr["desc"])[:3000],specs,source=source_name,
-                         image_id=image_ids[len(saved)] if len(saved)<len(image_ids) else None,**meta)
+                         image_id=pr.get("image_id"),**meta)
         if p: saved.append(p)
     return saved
 
