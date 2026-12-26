@@ -51,14 +51,38 @@ def generate(project, items, profile, out_path):
     hp=sec.header.paragraphs[0]; hp.text=project["name"]; hp.alignment=WD_ALIGN_PARAGRAPH.RIGHT
     for r in hp.runs: r.font.size=Pt(9); r.font.color.rgb=RGBColor.from_string("808080")
     add_page_number(sec.footer.paragraphs[0])
-    # Cover
-    for _ in range(6): doc.add_paragraph()
+    # Cover — premium banner design
+    for _ in range(3): doc.add_paragraph()
+    banner=doc.add_table(rows=1,cols=1); banner.alignment=WD_TABLE_ALIGNMENT.CENTER
+    cell=banner.rows[0].cells[0]; shade(cell,tpl["heading_color"])
+    cell.text=""
+    bp=cell.paragraphs[0]; bp.alignment=WD_ALIGN_PARAGRAPH.CENTER
+    r=bp.add_run("  OFFICE STUDIO  "); r.font.size=Pt(11); r.bold=True
+    r.font.color.rgb=RGBColor.from_string("FFFFFF"); r.font.name=tpl["font"]
+    bp.paragraph_format.space_before=Pt(10); bp.paragraph_format.space_after=Pt(10)
+    for _ in range(2): doc.add_paragraph()
     t=doc.add_paragraph(); t.alignment=WD_ALIGN_PARAGRAPH.CENTER
-    r=t.add_run(project["name"]); r.bold=True; r.font.size=Pt(30); r.font.color.rgb=RGBColor.from_string(tpl["heading_color"]); r.font.name=tpl["font"]
+    r=t.add_run(project["name"]); r.bold=True; r.font.size=Pt(34)
+    r.font.color.rgb=RGBColor.from_string(tpl["heading_color"]); r.font.name=tpl["font"]
+    bar=doc.add_table(rows=1,cols=1); bar.alignment=WD_TABLE_ALIGNMENT.CENTER
+    bc=bar.rows[0].cells[0]; shade(bc,tpl["accent_color"]); bc.width=Cm(5)
+    bc.text=""; bc.paragraphs[0].add_run(" ").font.size=Pt(2)
     s=doc.add_paragraph(); s.alignment=WD_ALIGN_PARAGRAPH.CENTER
-    r=s.add_run("Product Catalogue"); r.font.size=Pt(16); r.font.color.rgb=RGBColor.from_string(tpl["accent_color"])
+    r=s.add_run("P R O D U C T   C A T A L O G U E"); r.font.size=Pt(15); r.bold=True
+    r.font.color.rgb=RGBColor.from_string(tpl["accent_color"]); r.font.name=tpl["font"]
+    for _ in range(3): doc.add_paragraph()
+    info=doc.add_table(rows=1,cols=3); info.alignment=WD_TABLE_ALIGNMENT.CENTER
+    for i,(big,small) in enumerate([(str(len(items)),"Products"),
+            (str(len(set((it.get('category') or 'General') for it in items))),"Categories"),
+            (db.now()[:4],"Edition")]):
+        c=info.rows[0].cells[i]; shade(c,"EEF4FB"); c.text=""
+        p1=c.paragraphs[0]; p1.alignment=WD_ALIGN_PARAGRAPH.CENTER
+        r=p1.add_run(big); r.bold=True; r.font.size=Pt(20)
+        r.font.color.rgb=RGBColor.from_string(tpl["heading_color"])
+        p2=c.add_paragraph(); p2.alignment=WD_ALIGN_PARAGRAPH.CENTER
+        r=p2.add_run(small); r.font.size=Pt(10); r.font.color.rgb=RGBColor.from_string("5B7186")
     d=doc.add_paragraph(); d.alignment=WD_ALIGN_PARAGRAPH.CENTER
-    d.add_run(f"{len(items)} products  •  {db.now()[:10]}").font.size=Pt(11)
+    d.add_run(f"Generated {db.now()[:10]}  •  Office Studio").font.size=Pt(10)
     doc.add_page_break()
     # Index
     doc.add_heading("Contents",level=1)
@@ -104,10 +128,12 @@ def generate(project, items, profile, out_path):
             st=doc.add_table(rows=1,cols=2); st.style='Table Grid'
             set_cell(st.rows[0].cells[0],"Specification",bold=True,color="FFFFFF",font=tpl["font"]); shade(st.rows[0].cells[0],tpl["accent_color"])
             set_cell(st.rows[0].cells[1],"Details",bold=True,color="FFFFFF",font=tpl["font"]); shade(st.rows[0].cells[1],tpl["accent_color"])
-            for sp in specs:
+            for ri,sp in enumerate(specs):
                 cells=st.add_row().cells
                 set_cell(cells[0],sp.get("key",""),bold=True,font=tpl["font"])
                 set_cell(cells[1],sp.get("value",""),font=tpl["font"])
+                if ri%2==0:
+                    shade(cells[0],"EEF4FB"); shade(cells[1],"F7FAFE")
         else:
             p=doc.add_paragraph(); r=p.add_run("Technical specifications: to be confirmed (not fabricated).")
             r.italic=True; r.font.color.rgb=RGBColor.from_string("B45309")

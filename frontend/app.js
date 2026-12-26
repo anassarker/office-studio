@@ -17,7 +17,12 @@ const fmtBytes=b=>b>1048576?(b/1048576).toFixed(1)+' MB':Math.round(b/1024)+' KB
 
 const VIEWS={};
 VIEWS.dashboard=async()=>{const d=await api('/api/dashboard');
- view.innerHTML=`<div class="cards">
+ view.innerHTML=`<div class="hero"><h2>Office Studio</h2>
+ <p>Catalogue banano, PDF/Word/Excel/image-er shob kaj, OCR ar visual page workspace — ek jaygay, manually dekhe dekhe, professional output.</p>
+ <button class="btn" onclick="go('create')">➕ New Catalogue</button>
+ <button class="btn alt" onclick="go('workspace')">📄 Visual Workspace</button>
+ <button class="btn alt" onclick="go('office')">🛠️ Office Tools</button></div>
+ <div class="cards">
  ${[['Reference catalogues',d.references],['Unique products',d.products],['Catalogue projects',d.projects],
     ['Generated documents',d.generated],['Product images',d.images],['Pending reviews',d.pending_review],
     ['Storage used',fmtBytes(d.storage_bytes)]].map(([l,n])=>`<div class="card"><div class="num">${n}</div><div class="lbl">${l}</div></div>`).join('')}
@@ -168,7 +173,12 @@ async function productVersions(id){const v=await api(`/api/products/${id}/versio
  modal('<h3>Version history</h3>'+v.map(x=>`<p><b>v${x.version}</b> ${esc(x.note)} <span class="muted">${x.created_at}</span></p>`).join(''))}
 
 VIEWS.templates=async()=>{const t=await api('/api/templates');
- view.innerHTML=`<div class="cards">${t.builtin.map(x=>`<div class="card"><b>${esc(x.name)}</b><p class="muted">Layout: ${x.layout}<br>Font: ${x.font}<br>Orientation: ${x.orientation}</p></div>`).join('')}
+ view.innerHTML=`<div class="hero"><h2>Office Studio</h2>
+ <p>Catalogue banano, PDF/Word/Excel/image-er shob kaj, OCR ar visual page workspace — ek jaygay, manually dekhe dekhe, professional output.</p>
+ <button class="btn" onclick="go('create')">➕ New Catalogue</button>
+ <button class="btn alt" onclick="go('workspace')">📄 Visual Workspace</button>
+ <button class="btn alt" onclick="go('office')">🛠️ Office Tools</button></div>
+ <div class="cards">${t.builtin.map(x=>`<div class="card"><b>${esc(x.name)}</b><p class="muted">Layout: ${x.layout}<br>Font: ${x.font}<br>Orientation: ${x.orientation}</p></div>`).join('')}
  ${t.references.map(r=>`<div class="card"><b>${esc(r.name)}</b><p class="muted">Learned style profile<br>Font: ${esc(r.profile.font||'')} · Layout: ${esc(r.profile.layout||'')}<br>${r.profile.products_detected||0} products learned</p></div>`).join('')}</div>
  <p class="muted">Choose a design or reference style when creating a catalogue. Reference styles reuse the learned fonts, margins, colours and layout.</p>`};
 
