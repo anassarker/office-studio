@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS generated_documents(id TEXT PRIMARY KEY,project_id TE
 CREATE TABLE IF NOT EXISTS catalogue_products(id TEXT PRIMARY KEY,project_id TEXT,product_id TEXT,UNIQUE(project_id,product_id));
 CREATE TABLE IF NOT EXISTS ai_config(id INTEGER PRIMARY KEY CHECK(id=1),provider TEXT DEFAULT 'local',base_url TEXT DEFAULT '',model TEXT DEFAULT '',api_key TEXT DEFAULT '',enabled INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS audit_logs(id TEXT PRIMARY KEY,action TEXT,detail TEXT,created_at TEXT);
+CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,file TEXT,status TEXT,result TEXT,created_at TEXT);
 CREATE INDEX IF NOT EXISTS idx_products_norm ON products(normalized);
 CREATE INDEX IF NOT EXISTS idx_items_project ON project_items(project_id,position);
 """
