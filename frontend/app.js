@@ -200,6 +200,7 @@ VIEWS.ai=async()=>{const cfg=await api('/api/ai');const d=await api('/api/dashbo
  <p><b>Ek click-e LLM select koro:</b><br>
  <button class="btn small" onclick="aiPreset('free')">🆓 Free built-in (key nai)</button>
  <button class="btn small alt" onclick="aiPreset('gemini')">Gemini</button>
+ <button class="btn small alt" onclick="aiPreset('openrouter')">OpenRouter</button>
  <button class="btn small alt" onclick="aiPreset('groq')">Groq</button>
  <button class="btn small alt" onclick="aiPreset('openai')">OpenAI</button>
  <button class="btn small alt" onclick="aiPreset('ollama')">Ollama (local)</button></p>
@@ -468,6 +469,7 @@ async function aiImprove(pid,iid){status('LLM diye description + category sajach
 function aiPreset(kind){const P={
  free:['free-built-in','https://text.pollinations.ai','openai'],
  gemini:['gemini','https://generativelanguage.googleapis.com/v1beta/openai','gemini-2.0-flash'],
+ openrouter:['openrouter','https://openrouter.ai/api/v1','google/gemini-2.0-flash-exp:free'],
  groq:['groq','https://api.groq.com/openai/v1','llama-3.3-70b-versatile'],
  openai:['openai','https://api.openai.com/v1','gpt-4o-mini'],
  ollama:['ollama-local','http://localhost:11434/v1','llama3.1']}[kind];
