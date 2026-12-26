@@ -1,4 +1,5 @@
-import sqlite3, os, json, uuid, datetime
+import sqlite3, os, json, uuid, datetime, threading, time
+_WRITE_LOCK=threading.Lock()
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.environ.get("CATALOGUE_DATA", os.path.join(BASE, "data"))
 STORAGE = os.path.join(DATA, "storage")
@@ -10,8 +11,9 @@ os.makedirs(DATA, exist_ok=True)
 def now(): return datetime.datetime.now().isoformat(timespec="seconds")
 def uid(): return uuid.uuid4().hex[:12]
 def conn():
-    c = sqlite3.connect(DB_PATH, timeout=30); c.row_factory = sqlite3.Row
-    c.execute("PRAGMA foreign_keys=ON"); c.execute("PRAGMA synchronous=NORMAL"); return c
+    c = sqlite3.connect(DB_PATH, timeout=60); c.row_factory = sqlite3.Row
+    c.execute("PRAGMA foreign_keys=ON"); c.execute("PRAGMA synchronous=NORMAL")
+    c.execute("PRAGMA busy_timeout=60000"); return c
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS reference_catalogues(id TEXT PRIMARY KEY,name TEXT,filename TEXT,stored_path TEXT,file_type TEXT,size INTEGER,style_profile TEXT,extracted_text TEXT,product_count INTEGER DEFAULT 0,created_at TEXT);
@@ -36,7 +38,13 @@ def rows(sql,args=()):
 def row(sql,args=()):
     r=rows(sql,args); return r[0] if r else None
 def execute(sql,args=()):
-    c=conn(); cur=c.execute(sql,args); c.commit(); c.close(); return cur
+    with _WRITE_LOCK:
+        for attempt in range(8):
+            try:
+                c=conn(); cur=c.execute(sql,args); c.commit(); c.close(); return cur
+            except sqlite3.OperationalError as e:
+                if "locked" not in str(e) or attempt==7: raise
+                time.sleep(0.4*(attempt+1))
 def audit(action,detail=""):
     execute("INSERT INTO audit_logs VALUES(?,?,?,?)",(uid(),action,detail,now()))
 def jload(s,default):
