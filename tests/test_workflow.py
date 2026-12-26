@@ -25,7 +25,13 @@ doc.add_paragraph("Volumetric infusion pump for controlled IV delivery.")
 buf = io.BytesIO(); doc.save(buf)
 r = c.post("/api/references/upload", files=[("files",("ref.docx",buf.getvalue(),
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document"))])
-res = r.json()["results"][0]; check("reference learned", res.get("products_detected",0)>=2, str(res.get("product_names")))
+import time as _t
+_job=r.json()["jobs"][0]
+for _ in range(60):
+    _j=c.get(f"/api/jobs/{_job['id']}").json()
+    if _j["status"] in ("done","error"): break
+    _t.sleep(1)
+res=_j["result"]; check("reference learned", res.get("products_detected",0)>=2, str(res.get("product_names")))
 ref_id = res["id"]
 
 # 2. Excel with alias name + new product, odd columns
