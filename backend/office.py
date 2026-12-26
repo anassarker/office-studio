@@ -870,6 +870,70 @@ def password_gen(files,o):
     pw="".join(secrets.choice(alphabet) for _ in range(n))
     return [],"Strong random password generated (shown once, not stored).",pw
 
+def pdf_crop(files,o):
+    import fitz; outs=[]
+    for f in files:
+        d=pdf_doc(f,o.get("password",""))
+        for page in d:
+            r=page.rect; mx=r.width*float(o.get("margin_percent",10))/100; my=r.height*float(o.get("margin_percent",10))/100
+            page.set_cropbox(fitz.Rect(r.x0+mx,r.y0+my,r.x1-mx,r.y1-my))
+        p=outpath(stem(f)+"_cropped.pdf"); d.save(p); outs.append(p)
+    return outs,f"Cropped {o.get('margin_percent',10)}% margin from every page.",None
+def pdf_to_markdown(files,o):
+    outs=[]; texts=[]
+    for f in files:
+        d=pdf_doc(f,o.get("password","")); lines=[]
+        for i,page in enumerate(d):
+            lines.append(f"\n## Page {i+1}\n")
+            for block in page.get_text("blocks"):
+                t=block[4].strip()
+                if t: lines.append(t)
+        md="\n\n".join(lines); texts.append(md)
+        p=outpath(stem(f)+".md"); open(p,"w",encoding="utf-8").write(md); outs.append(p)
+    return outs,"PDF converted to Markdown (headings/pages preserved as sections).","\n".join(texts)[:15000]
+def ai_text_tool(kind):
+    def h(files,o):
+        import ai_provider
+        text=o.get("text","")
+        if files: text=text_of(files[0])[:12000]
+        if not text.strip(): raise RuntimeError("Upload a document or paste text in options.")
+        if kind=="summarize":
+            prompt=f"Summarize this document in clear bullet points, keeping key numbers and names:\n\n{text}"
+        else:
+            prompt=f"Translate this text to {o.get('language','Bangla')}, keeping formatting and numbers:\n\n{text}"
+        out,src=ai_provider.call_ai(prompt)
+        if not out: raise RuntimeError("LLM unavailable right now ("+src+"). Add your Gemini/OpenRouter key in AI settings for reliable AI.")
+        p=outpath(kind+".txt"); open(p,"w",encoding="utf-8").write(out)
+        return [p],f"AI {kind} done via {src}.",out[:15000]
+    return h
+def html_to_pdf(files,o):
+    import fitz,urllib.request,re as _re
+    url=o.get("url","")
+    if files: html=open(files[0],encoding="utf-8",errors="ignore").read()
+    elif url:
+        req=urllib.request.Request(url,headers={"User-Agent":"OfficeStudio/1.0"})
+        html=urllib.request.urlopen(req,timeout=30).read().decode("utf-8","ignore")
+    else: raise RuntimeError("Give a webpage URL or upload an HTML file.")
+    text=_re.sub(r"<script.*?</script>|<style.*?</style>","",html,flags=_re.S|_re.I)
+    text=_re.sub(r"<[^>]+>","\n",text); text=_re.sub(r"\n{3,}","\n\n",text).strip()
+    d=fitz.open(); lines=text.splitlines()
+    for i in range(0,max(1,len(lines)),45):
+        page=d.new_page(); page.insert_textbox(fitz.Rect(50,50,545,790),"\n".join(lines[i:i+45]),fontsize=11)
+    p=outpath("webpage.pdf"); d.save(p)
+    return [p],"Webpage converted to PDF (readable text layout; complex page design is simplified).",None
+def pdf_form_fill(files,o):
+    outs=[]; info=[]
+    for f in files:
+        d=pdf_doc(f,o.get("password","")); fields=[]
+        for page in d:
+            for w in page.widgets() or []:
+                fields.append(w.field_name)
+                if o.get("field") and w.field_name==o["field"]:
+                    w.field_value=o.get("value",""); w.update()
+        info.append(f"{os.path.basename(f)} fields: {fields or 'none found'}")
+        p=outpath(stem(f)+"_filled.pdf"); d.save(p); outs.append(p)
+    return outs,"Form fields listed"+(" and filled." if o.get("field") else ". Fill by giving field + value."),"\n".join(info)
+
 # ---------- Registry ----------
 TOOLS={}
 def reg(cat,name,desc,accept,handler,options=None):
@@ -981,6 +1045,12 @@ reg("PDF Tools","Reverse PDF Pages","Last page first",".pdf",pdf_reverse)
 reg("PDF Tools","Flatten PDF","Bake forms/annotations",".pdf",pdf_flatten,["dpi"])
 reg("Document Creation","Create QR Code","QR code PDF","",qr_create,["text"])
 reg("File Management","Generate Password","Strong random password","",password_gen,["length"])
+reg("PDF Tools","Crop PDF","Crop page margins",".pdf",pdf_crop,["margin_percent"])
+reg("PDF Tools","PDF to Markdown","Notes/LLM-friendly MD",".pdf",pdf_to_markdown)
+reg("PDF Tools","AI Summarizer","LLM summary of a document",".pdf,.docx,.txt",ai_text_tool("summarize"),["text"])
+reg("PDF Tools","AI Translate","Translate document/text",".pdf,.docx,.txt",ai_text_tool("translate"),["language","text"])
+reg("PDF Tools","HTML / Webpage to PDF","URL or HTML file to PDF",".html",html_to_pdf,["url"])
+reg("PDF Tools","PDF Form Filler","List & fill form fields",".pdf",pdf_form_fill,["field","value"])
 reg("Document Creation","Create PDF from Text","Simple PDF report","",create_doc("pdf"),["title","body"])
 
 def run_tool(name, files, options):

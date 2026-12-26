@@ -14,12 +14,12 @@ def local_description(name, category="", specs=None, brand="", model=""):
     parts.append("Please review and edit this draft description before final publication.")
     return " ".join(parts)
 
-FREE_LLM={"provider":"free-built-in","base_url":"https://gen.pollinations.ai/v1","model":"openai","api_key":"","enabled":1}
+FREE_LLM={"provider":"free-built-in","base_url":"https://text.pollinations.ai/openai","model":"openai","api_key":"","enabled":1}
 def call_ai(prompt):
     cfg=db.row("SELECT * FROM ai_config WHERE id=1")
     if not cfg or not cfg["enabled"] or not cfg["base_url"] or not cfg["model"]:
         cfg=FREE_LLM  # built-in free LLM, no key needed; user can replace/disable in Settings
-    url=cfg["base_url"].rstrip("/")+"/chat/completions"
+    url=cfg["base_url"].rstrip("/") if cfg["base_url"].rstrip("/").endswith("/openai") else cfg["base_url"].rstrip("/")+"/chat/completions"
     body=json.dumps({"model":cfg["model"],"messages":[
         {"role":"system","content":"You write professional product catalogue copy. Never invent specifications, brands, models, certifications or origin. Mark unknown facts as 'to be confirmed'."},
         {"role":"user","content":prompt}],"temperature":0.4}).encode()

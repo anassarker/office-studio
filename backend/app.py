@@ -598,6 +598,17 @@ def ws_edit(req:WSEdit):
             page.draw_rect(fitz.Rect(x,y,x+w,y+h),color=None,fill=(1,1,1),overlay=True)
         elif t=="rect":
             page.draw_rect(fitz.Rect(x,y,x+w,y+h),color=col(a.get("color","#ff0000")),width=2,overlay=True)
+        elif t=="circle":
+            page.draw_circle(fitz.Point(x+w/2,y+h/2),max(w,h)/2,color=col(a.get("color","#ff0000")),width=2)
+        elif t in ("line","arrow"):
+            p1,p2=fitz.Point(x,y),fitz.Point(x+w,y+h)
+            page.draw_line(p1,p2,color=col(a.get("color","#ff0000")),width=2)
+            if t=="arrow":
+                page.draw_circle(p2,4,color=col(a.get("color","#ff0000")),fill=col(a.get("color","#ff0000")))
+        elif t=="image" and a.get("image_data"):
+            import base64 as _b
+            data=_b.b64decode(a["image_data"].split(",")[-1])
+            page.insert_image(fitz.Rect(x,y,x+(w or 150),y+(h or 100)),stream=data)
         elif t=="draw":
             pts=[fitz.Point(px*W,py*H) for px,py in a.get("points",[])]
             for i in range(len(pts)-1):

@@ -238,6 +238,8 @@ VIEWS.office=async()=>{const tools=await api('/api/office/tools');window._tools=
  view.innerHTML=`<div class="panel"><h3>🛠️ Office Tools (${tools.length} tools)</h3>
  <p class="muted">Upload files, pick a tool — or drop a file below and we'll suggest compatible tools. Multiple files = batch processing; failures are reported, never skipped silently.</p>
  <input id="toolSearch" placeholder="🔍 Search tools, e.g. pdf to word, ocr, compress">
+ <div class="toolbar" id="toolTabs">${['All','Organize','Convert','Edit','Security','AI','Image','Excel','Word','Create']
+   .map((c,i)=>`<button class="btn small ${i?'alt':''}" onclick="filterTools('${c}',this)">${c}</button>`).join('')}</div>
  <h4>⭐ Popular tools</h4><div class="tool-grid">
  ${['Split PDF','Merge PDFs','Compress PDF','PDF to Word','Word to PDF','OCR PDF to Text','Sign PDF','Redact / Blacken PDF']
    .filter(n=>tools.some(t=>t.name===n)).map(n=>{const t=tools.find(x=>x.name===n);
@@ -349,7 +351,8 @@ function wsRender(){const area=$('#wsArea');if(!area)return;setTimeout(()=>{if(w
  </div>
  <h4>✏️ PDF Editor — page-er upor direct edit</h4>
  <div class="toolbar">
-  ${[['text','T Text'],['draw','✏️ Draw'],['highlight','🖍 Highlight'],['rect','▭ Box'],['whiteout','⬜ Whiteout']]
+  ${[['text','T Text'],['draw','✏️ Draw'],['highlight','🖍 Highlight'],['rect','▭ Box'],['circle','◯ Circle'],
+    ['line','╱ Line'],['arrow','➜ Arrow'],['sign','✍️ Sign'],['image','🖼 Image'],['whiteout','⬜ Whiteout']]
     .map(([k,l])=>`<button class="btn small ${window._editTool===k?'':'alt'}" onclick="window._editTool='${k}';wsRender()">${l}</button>`).join('')}
   <input type="color" id="editColor" value="#ff0000" style="width:52px;padding:2px">
   <input type="number" id="editSize" value="16" style="width:70px" title="Text/line size">
@@ -481,7 +484,7 @@ async function aiImprove(pid,iid){status('LLM diye description + category sajach
  $('#d-'+iid).value=d.description;$('#c-'+iid).value=d.category;
  status('AI sajano hoyeche ('+d.source+') — review kore Save korun')}
 function aiPreset(kind){const P={
- free:['free-built-in','https://gen.pollinations.ai/v1','openai'],
+ free:['free-built-in','https://text.pollinations.ai/openai','openai'],
  gemini:['gemini','https://generativelanguage.googleapis.com/v1beta/openai','gemini-2.0-flash'],
  openrouter:['openrouter','https://openrouter.ai/api/v1','google/gemini-2.0-flash-exp:free'],
  groq:['groq','https://api.groq.com/openai/v1','llama-3.3-70b-versatile'],
@@ -505,6 +508,12 @@ function drawAnn(){const cv=document.getElementById('editCanvas');if(!cv)return;
   else if(a.type==='highlight'){ctx.fillStyle='rgba(255,230,0,.45)';ctx.fillRect(x,y,w,h)}
   else if(a.type==='whiteout'){ctx.fillStyle='#fff';ctx.fillRect(x,y,w,h);ctx.strokeStyle='#ccc';ctx.strokeRect(x,y,w,h)}
   else if(a.type==='rect'){ctx.strokeStyle=a.color;ctx.lineWidth=2;ctx.strokeRect(x,y,w,h)}
+  else if(a.type==='circle'){ctx.strokeStyle=a.color;ctx.lineWidth=2;ctx.beginPath();
+   ctx.ellipse(x+w/2,y+h/2,Math.abs(w/2),Math.abs(h/2),0,0,7);ctx.stroke()}
+  else if(a.type==='line'||a.type==='arrow'){ctx.strokeStyle=a.color;ctx.lineWidth=2;ctx.beginPath();
+   ctx.moveTo(x,y);ctx.lineTo(x+w,y+h);ctx.stroke()}
+  else if(a.type==='image'){ctx.strokeStyle='#2e75b6';ctx.setLineDash([5,4]);ctx.strokeRect(x,y,w,h);
+   ctx.fillStyle='#2e75b6';ctx.fillText('🖼 image',x+6,y+18);ctx.setLineDash([])}
   else if(a.type==='draw'){ctx.strokeStyle=a.color;ctx.lineWidth=a.size||2;ctx.beginPath();
    a.points.forEach(([px,py],i)=>i?ctx.lineTo(px*cv.width,py*cv.height):ctx.moveTo(px*cv.width,py*cv.height));ctx.stroke()}}
  annCount()}
@@ -519,8 +528,12 @@ function initEditor(){const cv=document.getElementById('editCanvas');if(!cv||cv.
   const color=document.getElementById('editColor')?.value||'#ff0000';
   const size=+document.getElementById('editSize')?.value||16;
   const base={file_id:page.file_id,page:page.page,color,size};
-  if(tool==='text'){const text=prompt('Ki likhben?');if(text)
-   window._ann.push({...base,type:'text',x:start[0],y:start[1],text})}
+  if(tool==='text'||tool==='sign'){const text=prompt(tool==='sign'?'Signature-er nam likho':'Ki likhben?');if(text)
+   window._ann.push({...base,type:'text',x:start[0],y:start[1],text,size:tool==='sign'?26:size})}
+  else if(tool==='image'){const inp=document.createElement('input');inp.type='file';inp.accept='image/*';
+   inp.onchange=()=>{const r=new FileReader();r.onload=()=>{
+    window._ann.push({...base,type:'image',x:start[0],y:start[1],w:0.28,h:0.2,image_data:r.result});drawAnn()};
+    r.readAsDataURL(inp.files[0])};inp.click()}
   else if(tool==='draw')window._ann.push({...base,type:'draw',size:Math.max(1,size/6),points:pts});
   else window._ann.push({...base,type:tool,x:Math.min(start[0],end[0]),y:Math.min(start[1],end[1]),
    w:Math.abs(end[0]-start[0]),h:Math.abs(end[1]-start[1])});
@@ -533,3 +546,20 @@ async function saveEdited(){const page=WS.pages[WS.current];if(!page)return;
  document.getElementById('editResult').innerHTML=
   `<p class="ok">✅ ${d.annotations} ta edit shoho PDF ready — <a href="${d.download}">${esc(d.filename)}</a></p>
    <iframe src="${d.download}" style="width:100%;height:420px;border:1px solid #c6d4e4;border-radius:10px"></iframe>`}
+
+function toolGroup(t){const n=(t.name+' '+t.category).toLowerCase();
+ if(/summar|translate|ocr|ai /.test(n))return'AI';
+ if(/protect|unlock|password|redact|metadata/.test(n))return'Security';
+ if(/sign|edit|watermark|page number|highlight|crop|form|flatten|grayscale/.test(n))return'Edit';
+ if(/merge|split|rotate|delete|extract|reorder|reverse|organize/.test(n))return'Organize';
+ if(t.category.includes('Image'))return'Image';
+ if(t.category.includes('Excel'))return'Excel';
+ if(t.category.includes('Word'))return'Word';
+ if(t.category.includes('Creation'))return'Create';
+ return'Convert'}
+function filterTools(group,btn){document.querySelectorAll('#toolTabs button').forEach(b=>b.classList.add('alt'));
+ btn.classList.remove('alt');
+ document.querySelectorAll('#toolList .tool').forEach(el=>{
+  const t=window._tools.find(x=>el.textContent.includes(x.name));
+  el.style.display=(group==='All'||(t&&toolGroup(t)===group))?'':'none'});
+ document.querySelectorAll('#toolList .cat-title').forEach(h=>h.style.display=group==='All'?'':'none')}
