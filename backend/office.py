@@ -104,7 +104,7 @@ def images_to_pdf(files,o):
     for f in files:
         im=Image.open(f).convert("RGB"); imgs.append(im)
     if not imgs: raise RuntimeError("No images supplied.")
-    p=outpath(o.get("name") or "images.pdf")
+    nm=o.get("name") or "images.pdf"; p=outpath(nm if nm.lower().endswith(".pdf") else nm+".pdf")
     imgs[0].save(p,save_all=True,append_images=imgs[1:],resolution=float(o.get("dpi",200)))
     return [p],f"{len(imgs)} image(s) combined in upload order.",None
 def merge_pdfs(files,o):
@@ -192,8 +192,10 @@ def pdf_stamp(kind):
                 if kind=="page_numbers":
                     page.insert_text((page.rect.width/2-20,page.rect.height-24),f"{i+1} / {len(d)}",fontsize=10,color=(0.3,0.3,0.3))
                 elif kind=="watermark":
-                    page.insert_text((page.rect.width/4,page.rect.height/2),o.get("text","CONFIDENTIAL"),
-                                     fontsize=int(o.get("size",48)),color=(0.8,0.8,0.8),rotate=30)
+                    pt=fitz.Point(page.rect.width/4,page.rect.height/2)
+                    page.insert_text(pt,o.get("text","CONFIDENTIAL"),
+                                     fontsize=int(o.get("size",48)),color=(0.8,0.8,0.8),
+                                     morph=(pt,fitz.Matrix(30)))
                 elif kind=="add_text":
                     page.insert_text((float(o.get("x",72)),float(o.get("y",72))),o.get("text","Text"),
                                      fontsize=int(o.get("size",14)))
@@ -497,7 +499,9 @@ def excel_merge(files,o):
         src=read_book(f)
         for ws in src.worksheets:
             if o.get("sheets") and ws.title not in str(o["sheets"]).split(","): continue
-            nws=wb.create_sheet(f"{stem(f)[:12]}_{ws.title}"[:31])
+            title=f"{stem(f)[:12]}_{ws.title}"[:31]; base=title; i=2
+            while title in wb.sheetnames: title=f"{base[:28]}_{i}"; i+=1
+            nws=wb.create_sheet(title)
             for row in sheet_rows(ws): nws.append(row)
     p=outpath(o.get("name") or "merged.xlsx"); wb.save(p)
     return [p],f"Merged worksheets from {len(files)} file(s) (values; formatting/formulas of source sheets are not copied).",None

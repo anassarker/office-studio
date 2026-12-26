@@ -283,6 +283,21 @@ async function runTool(name){const fd=new FormData();fd.append('tool',name);
  fd.append('options',JSON.stringify(opts));
  [...$('#toolFiles').files].forEach(f=>fd.append('files',f));
  $('#toolResult').innerHTML='<p>⏳ Processing…</p>';
+ if(name==='AI Summarizer'||name==='AI Translate'){
+  try{let text=opts.text||'';
+   if(!text&&$('#toolFiles').files.length){const fd2=new FormData();
+    fd2.append('tool','PDF to Text');fd2.append('options','{}');
+    [...$('#toolFiles').files].forEach(f=>fd2.append('files',f));
+    const ex=await api('/api/office/run',{method:'POST',body:fd2});text=ex.text||''}
+   if(!text)throw new Error('File ba text dao');
+   const prompt=name==='AI Summarizer'
+    ?'Summarize in clear bullet points, keep key numbers/names:\n\n'+text.slice(0,1500)
+    :'Translate to '+(opts.language||'Bangla')+', keep numbers/formatting:\n\n'+text.slice(0,1500);
+   const out=await aiBrowser(prompt);
+   const blob=new Blob([out],{type:'text/plain'});
+   $('#toolResult').innerHTML=`<p class="ok">✅ AI done (free, browser theke)</p>
+    <p>⬇️ <a href="${URL.createObjectURL(blob)}" download="${name}.txt">${name}.txt</a></p><pre>${esc(out)}</pre>`;
+   return}catch(e){$('#toolResult').innerHTML=`<p class="warn">⚠️ ${esc(e.message)}</p>`;return}}
  try{const d=await api('/api/office/run',{method:'POST',body:fd});
   $('#toolResult').innerHTML=`<p class="ok">✅ ${esc(d.message)}</p>
   ${d.outputs.map(o=>`<p>⬇️ <a href="${o.download}">${esc(o.filename)}</a>

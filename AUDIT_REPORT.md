@@ -1,0 +1,141 @@
+# Office Studio tool audit — 2026-12-26
+
+Total 129 tools · PASS 127 · FAIL/EMPTY 2
+
+## Failed / empty
+- [PDF Tools] AI Summarizer — FAIL: RuntimeError: LLM unavailable right now (AI call failed (HTTP Error 402: Payment Required) — local draft used.). Add your Gemini/OpenRouter 
+- [PDF Tools] AI Translate — FAIL: RuntimeError: LLM unavailable right now (AI call failed (HTTP Error 402: Payment Required) — local draft used.). Add your Gemini/OpenRouter 
+
+## Passed
+- [PDF Tools] PDF to Word
+- [PDF Tools] PDF to Excel
+- [PDF Tools] PDF to PowerPoint
+- [PDF Tools] PDF to JPG
+- [PDF Tools] PDF to PNG
+- [PDF Tools] Merge PDFs
+- [PDF Tools] Split PDF
+- [PDF Tools] Extract PDF Pages
+- [PDF Tools] Reorder PDF Pages
+- [PDF Tools] Rotate PDF Pages
+- [PDF Tools] Delete PDF Pages
+- [PDF Tools] Compress PDF
+- [PDF Tools] Protect PDF
+- [PDF Tools] Remove PDF Password
+- [PDF Tools] Add Page Numbers
+- [PDF Tools] Add Watermark
+- [PDF Tools] Add Text to PDF
+- [PDF Tools] Extract PDF Images
+- [PDF Tools] Extract PDF Text
+- [PDF Tools] Extract PDF Tables
+- [PDF Tools] Search in PDF
+- [PDF Tools] Compare PDFs
+- [PDF Tools] Repair PDF
+- [PDF Tools] PDF Metadata
+- [Word Tools] Word to PDF
+- [Word Tools] Word to JPG
+- [Word Tools] Word to PNG
+- [Word Tools] Word to HTML
+- [Word Tools] Word to TXT
+- [Word Tools] Word to RTF
+- [Word Tools] Word to Markdown
+- [Word Tools] Compare Word Documents
+- [Word Tools] Merge Word Documents
+- [Word Tools] Extract Word Images
+- [Word Tools] Extract Word Tables
+- [Word Tools] Find & Replace (Word)
+- [Word Tools] Clean Word Document
+- [Word Tools] Word Header/Footer & Page Numbers
+- [Word Tools] Word Page Setup
+- [Word Tools] Word Font Formatting
+- [Word Tools] Word Metadata
+- [Excel Tools] Excel to PDF
+- [Excel Tools] Excel to Word
+- [Excel Tools] Excel to JPG
+- [Excel Tools] Excel to PNG
+- [Excel Tools] Excel to CSV
+- [Excel Tools] CSV to Excel
+- [Excel Tools] Excel to HTML
+- [Excel Tools] Excel to TXT
+- [Excel Tools] Merge Excel Files
+- [Excel Tools] Split Excel by Worksheet
+- [Excel Tools] Split Excel by Rows
+- [Excel Tools] Split Excel by Columns
+- [Excel Tools] Remove Duplicate Rows
+- [Excel Tools] Remove Blank Rows
+- [Excel Tools] Remove Blank Columns
+- [Excel Tools] Sort Excel Data
+- [Excel Tools] Filter Excel Data
+- [Excel Tools] Find & Replace (Excel)
+- [Excel Tools] Clean Excel Data
+- [Excel Tools] Remove Extra Spaces (Excel)
+- [Excel Tools] Text to Numbers
+- [Excel Tools] Format Excel Table
+- [Excel Tools] Detect Duplicate Values
+- [Excel Tools] Missing Values Report
+- [Excel Tools] Detect Column Headers
+- [Excel Tools] Formula Viewer
+- [Excel Tools] Excel Metadata
+- [Excel Tools] Compare Excel Files
+- [Excel Tools] Formula Assistant
+- [Image Tools] Images to PDF
+- [Image Tools] JPG to PNG
+- [Image Tools] PNG to JPG
+- [Image Tools] Image to WEBP
+- [Image Tools] WEBP to JPG/PNG
+- [Image Tools] Compress Image
+- [Image Tools] Resize Image
+- [Image Tools] Crop Image
+- [Image Tools] Rotate Image
+- [Image Tools] Flip Image
+- [Image Tools] Remove Background
+- [Image Tools] Enhance Image
+- [Image Tools] Upscale Image
+- [Image Tools] Watermark Image
+- [Image Tools] Image Info & Metadata
+- [OCR & Extraction] OCR Image to Text
+- [OCR & Extraction] OCR PDF to Text
+- [OCR & Extraction] OCR to Word
+- [OCR & Extraction] OCR Table to Excel
+- [OCR & Extraction] Make PDF Searchable
+- [Document Comparison] Compare Documents
+- [Document Comparison] Compare Excel (cells)
+- [File Management] ZIP Files
+- [File Management] Extract ZIP
+- [File Management] File Info & Duplicates
+- [Document Creation] Create Word Document
+- [Document Creation] Create Letter
+- [Document Creation] Create Excel Sheet
+- [PDF Tools] Sign PDF
+- [PDF Tools] Redact / Blacken PDF
+- [PDF Tools] Remove PDF Metadata
+- [PDF Tools] Grayscale PDF
+- [PDF Tools] Reverse PDF Pages
+- [PDF Tools] Flatten PDF
+- [Document Creation] Create QR Code
+- [File Management] Generate Password
+- [PDF Tools] Crop PDF
+- [PDF Tools] PDF to Markdown
+- [PDF Tools] HTML / Webpage to PDF
+- [PDF Tools] PDF Form Filler
+- [PDF Tools] Alternate & Mix PDFs
+- [PDF Tools] Split by Bookmarks
+- [PDF Tools] Header & Footer
+- [PDF Tools] Bates Numbering
+- [PDF Tools] N-up Layout
+- [PDF Tools] Booklet Order
+- [PDF Tools] Resize Pages
+- [PDF Tools] Flip PDF Pages
+- [PDF Tools] Remove Annotations
+- [PDF Tools] Remove Blank Pages
+- [PDF Tools] Add Blank Page
+- [PDF Tools] Overlay PDFs
+- [PDF Tools] Sanitize PDF
+- [PDF Tools] PDF to Single Page
+- [PDF Tools] Invert PDF Colors
+- [PDF Tools] PDF Bookmarks
+- [Document Creation] Create PDF from Text
+
+## Notes
+- AI Summarizer / AI Translate run from the user's browser (free LLM, no key); server-side free endpoint hits shared-IP daily limits, so the audit's server call fails while the browser path is the intended one.
+- Bugs found & fixed during audit: watermark rotate value, Images-to-PDF missing extension, Excel merge duplicate sheet names.
+- Workflow compared with PDF24/Smallpdf/iLovePDF/Sejda/Stirling: category tabs, popular tools, manual preview+confirm, visual workspace, editor toolbar (text/draw/highlight/shapes/sign/stamp/image), split modes, saved signatures.
