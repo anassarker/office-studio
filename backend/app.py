@@ -21,7 +21,7 @@ async def save_upload(up, folder):
     open(path,"wb").write(data); return path,name,len(data)
 
 @app.get("/health")
-def health(): return {"ok":True,"app":"Office Studio"}
+def health(): return {"ok":True,"app":"Office Studio","version":"1.0.1"}
 @app.get("/api/dashboard")
 def dashboard():
     def c(sql): return db.row(sql)["c"]
