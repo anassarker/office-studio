@@ -76,7 +76,7 @@ async function uploadRefs(files){const list=[...files];
      if(j.status==='done'||j.status==='error'){out[i]=j.result;break}}
     catch(e){/* server busy/restarting — keep waiting */}}
   }catch(e){out[i]={file:list[i].name,error:e.message}}
-  render()}
+  render();autoBackup()}
  status('Shob catalogue upload complete');autoBackup();setTimeout(VIEWS.references,3000)}
 async function delRef(id){if(confirm('Delete this reference profile? Learned products stay.')){await api('/api/references/'+id,{method:'DELETE'});VIEWS.references()}}
 

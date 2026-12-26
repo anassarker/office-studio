@@ -1,4 +1,4 @@
-import os, re, hashlib, json
+import os, re, hashlib, json, io
 from PIL import Image
 import db
 from matching import normalize
@@ -12,12 +12,17 @@ def save_image_bytes(data, filename, product_id=None, source=""):
         return existing
     ext=os.path.splitext(filename)[1].lower() or ".png"
     if ext not in [".png",".jpg",".jpeg",".gif",".bmp",".webp"]: ext=".png"
-    iid=db.uid(); path=os.path.join(db.STORAGE,"images",iid+ext)
-    open(path,"wb").write(data)
-    w=hh=0
+    iid=db.uid()
+    # compress large images (memory + backup size)
     try:
-        with Image.open(path) as im: w,hh=im.size
-    except Exception: pass
+        im=Image.open(io.BytesIO(data)).convert("RGB")
+        if max(im.size)>1000: im.thumbnail((1000,1000))
+        buf=io.BytesIO(); im.save(buf,"JPEG",quality=82); data=buf.getvalue(); ext=".jpg"
+        w,hh=im.size
+    except Exception:
+        w=hh=0
+    path=os.path.join(db.STORAGE,"images",iid+ext)
+    open(path,"wb").write(data)
     db.execute("INSERT INTO product_images VALUES(?,?,?,?,?,?,?,?,?)",
         (iid,product_id,filename,path,source,w,hh,h,db.now()))
     return db.row("SELECT * FROM product_images WHERE id=?",(iid,))
