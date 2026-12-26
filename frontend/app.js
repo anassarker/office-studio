@@ -209,7 +209,6 @@ async function saveAI(){await api('/api/ai',{method:'PUT',headers:{'Content-Type
 async function testAI(){$('#aiMsg').textContent='Testing…';
  try{const t=await aiBrowser('Reply with exactly: AI ready');$('#aiMsg').textContent='✅ '+t.slice(0,60)}
  catch(e){$('#aiMsg').textContent='⚠️ Free LLM ekhon busy, ektu pore abar try korun'}}
- $('#aiMsg').textContent=d.ok?'✅ Connected: '+d.response:'⚠️ '+d.detail}
 
 VIEWS.history=async()=>{const h=await api('/api/history');const ps=await api('/api/projects');
  view.innerHTML=`<div class="panel"><h3>Projects</h3>${ps.map(p=>`<p><b>${esc(p.name)}</b> <span class="muted">${p.status} · created ${p.created_at.slice(0,16)} · Excel: ${esc(p.excel_filename||'manual')}</span> <button class="btn small" onclick="openProject('${p.id}')">Reopen</button></p>`).join('')||'<p class="muted">None</p>'}</div>
