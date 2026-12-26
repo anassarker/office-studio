@@ -1,0 +1,331 @@
+const $=s=>document.querySelector(s), view=$('#view');
+const api=async(u,o={})=>{const r=await fetch(u,o);const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.detail||d.error||r.status);return d};
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const status=t=>{$('#status').textContent=t;setTimeout(()=>{if($('#status').textContent===t)$('#status').textContent=''},5000)};
+const NAV=[['dashboard','🏠 Dashboard'],['create','➕ Create New Catalogue'],['library','📚 Catalogue Library'],
+['products','🧰 Product Library'],['references','📖 Reference Catalogues'],['templates','🎨 Catalogue Templates'],
+['images','🖼️ Image Library'],['ai','🤖 AI Learning & Knowledge'],['office','🛠️ Office Tools'],
+['workspace','📄 Visual Page Workspace'],['history','🕘 Project History'],['settings','⚙️ Settings']];
+let current='dashboard';
+$('#nav').innerHTML=NAV.map(([k,l])=>`<button data-k="${k}">${l}</button>`).join('');
+document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>go(b.dataset.k));
+function go(k){current=k;document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('active',b.dataset.k===k));
+ $('#pageTitle').textContent=NAV.find(n=>n[0]===k)[1].replace(/^\S+\s/,'');VIEWS[k]();}
+function modal(html){$('#modalBox').innerHTML=html+'<p><button class="btn alt" onclick="closeModal()">Close</button></p>';$('#modal').classList.remove('hidden')}
+function closeModal(){$('#modal').classList.add('hidden')}
+const fmtBytes=b=>b>1048576?(b/1048576).toFixed(1)+' MB':Math.round(b/1024)+' KB';
+
+const VIEWS={};
+VIEWS.dashboard=async()=>{const d=await api('/api/dashboard');
+ view.innerHTML=`<div class="cards">
+ ${[['Reference catalogues',d.references],['Unique products',d.products],['Catalogue projects',d.projects],
+    ['Generated documents',d.generated],['Product images',d.images],['Pending reviews',d.pending_review],
+    ['Storage used',fmtBytes(d.storage_bytes)]].map(([l,n])=>`<div class="card"><div class="num">${n}</div><div class="lbl">${l}</div></div>`).join('')}
+ </div>
+ <div class="panel"><h3>Quick start</h3>
+ <p class="muted">1) Upload a reference catalogue so the app learns your format & products. 2) Upload an Excel item list. 3) Review matches. 4) Generate the Word catalogue.</p>
+ <button class="btn" onclick="go('references')">Upload reference catalogue</button>
+ <button class="btn" onclick="go('create')">Create new catalogue</button>
+ <button class="btn alt" onclick="sampleData()">Load sample medical products</button></div>
+ <div class="grid2"><div class="panel"><h3>Recent projects</h3>${d.recent_projects.map(p=>`<p><b>${esc(p.name)}</b> <span class="muted">${p.status} · ${p.created_at.slice(0,10)}</span></p>`).join('')||'<p class="muted">None yet</p>'}</div>
+ <div class="panel"><h3>Recently added products</h3>${d.recent_products.map(p=>`<p>${esc(p.name)} <span class="muted">${esc(p.category)}</span></p>`).join('')||'<p class="muted">None yet</p>'}</div></div>`};
+async function sampleData(){await api('/api/sample-data',{method:'POST'});status('Sample products added');VIEWS.dashboard()}
+
+VIEWS.references=async()=>{const refs=await api('/api/references');
+ view.innerHTML=`<div class="panel"><h3>Teach the app from existing catalogues</h3>
+ <p class="muted">DOCX, DOC, PDF, scanned PDF, JPG, PNG. Formatting, structure, products, specs and images are extracted into a reusable style profile + the Product Library. Originals are preserved.</p>
+ <div class="drop" id="drop">📂 Drag & drop catalogue files here, or click to choose<input type="file" id="refFiles" multiple hidden accept=".docx,.doc,.pdf,.jpg,.jpeg,.png,.txt"></div>
+ <div id="refResult"></div></div>
+ <div class="panel"><h3>Saved reference catalogues (${refs.length})</h3>
+ ${refs.map(r=>`<p><b>${esc(r.name)}</b> <span class="muted">${r.file_type} · ${r.product_count} products learned · font ${esc(r.style_profile.font||'')} · layout ${esc(r.style_profile.layout||'')}</span>
+ <button class="btn small danger" onclick="delRef('${r.id}')">Delete profile</button></p>`).join('')||'<p class="muted">None yet</p>'}</div>`;
+ const drop=$('#drop'),inp=$('#refFiles');
+ drop.onclick=()=>inp.click();
+ drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};
+ drop.ondragleave=()=>drop.classList.remove('over');
+ drop.ondrop=e=>{e.preventDefault();uploadRefs(e.dataTransfer.files)};
+ inp.onchange=()=>uploadRefs(inp.files);};
+async function uploadRefs(files){status('Analyzing catalogue… learning format & products');
+ const fd=new FormData();[...files].forEach(f=>fd.append('files',f));
+ const d=await api('/api/references/upload',{method:'POST',body:fd});
+ $('#refResult').innerHTML=d.results.map(r=>r.error?`<p class="warn">⚠️ ${esc(r.file)}: ${esc(r.error)}</p>`:
+  `<p class="ok">✅ <b>${esc(r.file)}</b> — learned ${r.products_detected} product(s): ${esc(r.product_names.join(', '))}</p>`).join('');
+ status('Reference learning complete');setTimeout(VIEWS.references,2500)}
+async function delRef(id){if(confirm('Delete this reference profile? Learned products stay.')){await api('/api/references/'+id,{method:'DELETE'});VIEWS.references()}}
+
+let excelState=null;
+VIEWS.create=async()=>{const t=await api('/api/templates');
+ view.innerHTML=`<div class="panel"><h3>1 · Catalogue details</h3>
+ <label>Catalogue name</label><input id="catName" placeholder="e.g. Hospital Equipment Catalogue 2026">
+ <label>Design</label><select id="catTemplate">${t.builtin.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select>
+ <label>Or follow a reference catalogue style</label><select id="catRef"><option value="">— none —</option>
+ ${t.references.map(r=>`<option value="${r.id}">${esc(r.name)}</option>`).join('')}</select></div>
+ <div class="panel"><h3>2 · Upload Excel item list (.xlsx)</h3>
+ <p class="muted">Any column arrangement — you'll map columns next. Or skip Excel and add items manually after creating.</p>
+ <input type="file" id="xlFile" accept=".xlsx,.xls"><div id="xlArea"></div>
+ <button class="btn" id="createBtn">Create project & match products</button></div>`;
+ $('#xlFile').onchange=async e=>{const fd=new FormData();fd.append('file',e.target.files[0]);
+  status('Reading Excel…');excelState=await api('/api/excel/preview',{method:'POST',body:fd});
+  const sheetNames=Object.keys(excelState.sheets),sh=excelState.sheets[sheetNames[0]];
+  excelState.sheet=sheetNames[0];
+  const fields=['name','quantity','unit','specs','brand','model','category','origin'];
+  $('#xlArea').innerHTML=`<p>Sheet: <select id="sheetSel">${sheetNames.map(s=>`<option>${esc(s)}</option>`).join('')}</select>
+   · ${sh.total_rows} item rows detected</p><h4>Column mapping</h4>
+   ${fields.map(f=>`<label>${f}</label><select data-field="${f}"><option value="">— not present —</option>
+     ${sh.headers.map((h,i)=>`<option value="${i}" ${sh.suggested_mapping[f]===i?'selected':''}>${esc(h||('Column '+(i+1)))}</option>`).join('')}</select>`).join('')}
+   <h4>Preview</h4><div style="overflow:auto"><table><tr>${sh.headers.map(h=>`<th>${esc(h)}</th>`).join('')}</tr>
+   ${sh.rows.slice(0,8).map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table></div>`;
+  $('#sheetSel').onchange=ev=>{excelState.sheet=ev.target.value}};
+ $('#createBtn').onclick=async()=>{const name=$('#catName').value.trim()||'Untitled Catalogue';
+  const mapping={};document.querySelectorAll('[data-field]').forEach(s=>{if(s.value!=='')mapping[s.dataset.field]=+s.value});
+  status('Identifying products & searching saved knowledge…');
+  const p=await api('/api/projects',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({name,excel_path:excelState?.excel_path||'',filename:excelState?.filename||'',
+    sheet:excelState?.sheet||'',mapping,reference_id:$('#catRef').value,template:$('#catTemplate').value})});
+  openProject(p.id)};};
+
+async function openProject(pid){const p=await api('/api/projects/'+pid);window._proj=p;
+ $('#pageTitle').textContent=p.name;
+ view.innerHTML=`<div class="panel"><h3>Review items (${p.items.length})</h3>
+ <p class="muted">Match levels show how confidently each item was found in your saved knowledge. Edit anything, replace images, then generate. Project edits don't change the master Product Library until you save them there.</p>
+ <div class="toolbar"><button class="btn" onclick="genCat('${p.id}')">⚙️ Generate Word catalogue</button>
+ <button class="btn alt" onclick="saveLib('${p.id}')">💾 Save approved products to library</button>
+ <button class="btn alt" onclick="addItem('${p.id}')">➕ Add item</button>
+ <button class="btn alt" onclick="go('library')">← Catalogue Library</button></div>
+ <div id="genResult">${p.documents.map(d=>`<p>📄 <a href="/api/documents/${d.id}/download">${esc(d.filename)}</a> <span class="muted">${d.created_at.slice(0,16)} · QA: ${d.qa.products_expected} products, ${d.qa.images_embedded} images, missing: ${(d.qa.missing_products||[]).join(', ')||'none'}</span></p>`).join('')}</div></div>
+ ${p.items.map((it,i)=>`<div class="panel" id="item-${it.id}">
+  <b>${i+1}. ${esc(it.name)}</b> <span class="badge b-${it.match_level}">${it.match_level} ${it.match_score?Math.round(it.match_score*100)+'%':''}</span>
+  ${it.needs_review?'<span class="warn">needs review</span>':''}
+  <div class="grid2"><div>
+  <label>Name</label><input id="n-${it.id}" value="${esc(it.name)}">
+  <label>Category</label><input id="c-${it.id}" value="${esc(it.category)}">
+  <label>Brand / Model</label><input id="b-${it.id}" value="${esc(it.brand)}" placeholder="Brand"><input id="m-${it.id}" value="${esc(it.model)}" placeholder="Model">
+  <label>Quantity / Unit</label><input id="q-${it.id}" value="${esc(it.quantity)}"><input id="u-${it.id}" value="${esc(it.unit)}">
+  </div><div>
+  <label>Description</label><textarea id="d-${it.id}" rows="5">${esc(it.description)}</textarea>
+  <label>Specifications (one per line: Key: Value)</label>
+  <textarea id="s-${it.id}" rows="5">${esc(it.specs.map(s=>s.key+': '+s.value).join('\n'))}</textarea>
+  ${it.image_id?`<img src="/api/images/${it.image_id}/file" style="height:90px;object-fit:contain">`:'<p class="muted">No image matched</p>'}
+  </div></div>
+  <button class="btn small" onclick="saveItem('${p.id}','${it.id}')">Save item</button>
+  <button class="btn small alt" onclick="describeItem('${p.id}','${it.id}')">🤖 Draft description</button>
+  <button class="btn small alt" onclick="moveItem('${p.id}','${it.id}',-1)">↑</button>
+  <button class="btn small alt" onclick="moveItem('${p.id}','${it.id}',1)">↓</button>
+  <button class="btn small danger" onclick="delItem('${p.id}','${it.id}')">Remove</button></div>`).join('')}`;}
+async function saveItem(pid,iid){const specs=$('#s-'+iid).value.split('\n').filter(Boolean).map(l=>{const[i,...r]=l.split(':');return{key:i.trim(),value:r.join(':').trim()}});
+ await api(`/api/projects/${pid}/items/${iid}`,{method:'PUT',headers:{'Content-Type':'application/json'},
+ body:JSON.stringify({name:$('#n-'+iid).value,category:$('#c-'+iid).value,brand:$('#b-'+iid).value,model:$('#m-'+iid).value,
+ quantity:$('#q-'+iid).value,unit:$('#u-'+iid).value,description:$('#d-'+iid).value,specs})});status('Item saved')}
+async function describeItem(pid,iid){status('Drafting description (facts only, nothing invented)…');
+ const d=await api(`/api/projects/${pid}/items/${iid}/describe`,{method:'POST'});$('#d-'+iid).value=d.description;status('Draft ready — '+d.source)}
+async function delItem(pid,iid){await api(`/api/projects/${pid}/items/${iid}`,{method:'DELETE'});openProject(pid)}
+async function addItem(pid){const name=prompt('Product name');if(!name)return;
+ await api(`/api/projects/${pid}/items`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});openProject(pid)}
+async function moveItem(pid,iid,dir){const ids=window._proj.items.map(i=>i.id),i=ids.indexOf(iid),j=i+dir;
+ if(j<0||j>=ids.length)return;[ids[i],ids[j]]=[ids[j],ids[i]];
+ await api(`/api/projects/${pid}/reorder`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({item_ids:ids})});openProject(pid)}
+async function genCat(pid){status('Building Word document & checking formatting…');
+ const d=await api(`/api/projects/${pid}/generate`,{method:'POST'});
+ $('#genResult').innerHTML=`<p class="ok">✅ Generated <a href="${d.download}"><b>${esc(d.filename)}</b></a> — QA: ${d.qa.products_expected} products, ${d.qa.tables} tables, ${d.qa.images_embedded} images embedded, missing: ${d.qa.missing_products.join(', ')||'none'}, ${fmtBytes(d.qa.file_size)}</p>`;
+ status('Catalogue generated')}
+async function saveLib(pid){const d=await api(`/api/projects/${pid}/save-to-library`,{method:'POST'});
+ status(`Saved ${d.count} products to the permanent library`)}
+
+VIEWS.library=async()=>{const ps=await api('/api/projects');
+ view.innerHTML=`<div class="panel"><h3>Catalogue Library (${ps.length})</h3>
+ ${ps.map(p=>`<p><b>${esc(p.name)}</b> <span class="muted">${p.item_count} items · ${p.status} · ${p.created_at.slice(0,10)}</span>
+ <button class="btn small" onclick="openProject('${p.id}')">Open / edit</button>
+ ${p.documents[0]?`<a class="btn small alt" href="/api/documents/${p.documents[0].id}/download">Download DOCX</a>`:''}
+ <button class="btn small alt" onclick="dupProj('${p.id}')">Duplicate</button>
+ <button class="btn small alt" onclick="renameProj('${p.id}','${esc(p.name)}')">Rename</button>
+ <button class="btn small danger" onclick="delProj('${p.id}')">Delete</button></p>`).join('')||'<p class="muted">No catalogues yet — create your first.</p>'}</div>`};
+async function dupProj(id){await api(`/api/projects/${id}/duplicate`,{method:'POST'});VIEWS.library()}
+async function delProj(id){if(confirm('Delete this catalogue project? Library products are kept.')){await api('/api/projects/'+id,{method:'DELETE'});VIEWS.library()}}
+async function renameProj(id,old){const name=prompt('New name',old);if(name){await api('/api/projects/'+id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});VIEWS.library()}}
+
+VIEWS.products=async()=>{view.innerHTML=`<div class="panel"><input id="pq" placeholder="🔍 Search products, e.g. monitor">
+ <button class="btn" onclick="loadProducts()">Search</button> <button class="btn alt" onclick="newProduct()">➕ Add product</button>
+ <div id="plist"></div></div>`;loadProducts()};
+async function loadProducts(){const q=$('#pq')?.value||'';const ps=await api('/api/products?q='+encodeURIComponent(q));
+ $('#plist').innerHTML=ps.map(p=>`<div class="panel"><b>${esc(p.name)}</b> ${p.verified?'<span class="badge b-exact">verified</span>':'<span class="badge b-possible">unverified</span>'}
+ <span class="muted">${esc(p.category)} ${esc(p.brand)} ${esc(p.model)}</span>
+ <p>${esc(p.description)}</p>
+ ${p.specs.length?`<table>${p.specs.map(s=>`<tr><td><b>${esc(s.key)}</b></td><td>${esc(s.value)}</td></tr>`).join('')}</table>`:''}
+ <p class="muted">Aliases: ${esc(p.aliases.join(', ')||'—')} · In catalogues: ${esc(p.catalogues.map(c=>c.name).join(', ')||'—')} · Source: ${esc(p.source)}</p>
+ ${p.images.map(im=>`<img src="/api/images/${im.id}/file" style="height:80px;object-fit:contain">`).join('')}
+ <p><button class="btn small alt" onclick="productVersions('${p.id}')">Version history</button>
+ <button class="btn small alt" onclick="verifyProduct('${p.id}')">Mark verified</button>
+ <button class="btn small danger" onclick="delProduct('${p.id}')">Delete</button></p></div>`).join('')||'<p class="muted">No products found.</p>'}
+async function newProduct(){const name=prompt('Product name');if(!name)return;
+ const description=prompt('Description (optional)')||'';
+ await api('/api/products',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,description,verified:1})});loadProducts()}
+async function delProduct(id){if(confirm('Delete product from library?')){await api('/api/products/'+id,{method:'DELETE'});loadProducts()}}
+async function verifyProduct(id){const ps=await api('/api/products');const p=ps.find(x=>x.id===id);
+ await api('/api/products/'+id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({...p,verified:1})});loadProducts()}
+async function productVersions(id){const v=await api(`/api/products/${id}/versions`);
+ modal('<h3>Version history</h3>'+v.map(x=>`<p><b>v${x.version}</b> ${esc(x.note)} <span class="muted">${x.created_at}</span></p>`).join(''))}
+
+VIEWS.templates=async()=>{const t=await api('/api/templates');
+ view.innerHTML=`<div class="cards">${t.builtin.map(x=>`<div class="card"><b>${esc(x.name)}</b><p class="muted">Layout: ${x.layout}<br>Font: ${x.font}<br>Orientation: ${x.orientation}</p></div>`).join('')}
+ ${t.references.map(r=>`<div class="card"><b>${esc(r.name)}</b><p class="muted">Learned style profile<br>Font: ${esc(r.profile.font||'')} · Layout: ${esc(r.profile.layout||'')}<br>${r.profile.products_detected||0} products learned</p></div>`).join('')}</div>
+ <p class="muted">Choose a design or reference style when creating a catalogue. Reference styles reuse the learned fonts, margins, colours and layout.</p>`};
+
+VIEWS.images=async()=>{const imgs=await api('/api/images');
+ view.innerHTML=`<div class="panel"><h3>Image Library (${imgs.length})</h3>
+ <input type="file" id="imgUp" accept="image/*"><div class="img-grid">
+ ${imgs.map(im=>`<div class="card"><img src="/api/images/${im.id}/file"><p><b>${esc(im.filename)}</b><br>
+ <span class="muted">${im.width}×${im.height} · ${esc(im.product_name||'unassigned')} · ${esc(im.source||'')}</span></p>
+ <button class="btn small danger" onclick="delImage('${im.id}')">Remove</button></div>`).join('')}</div></div>`;
+ $('#imgUp').onchange=async e=>{const fd=new FormData();fd.append('file',e.target.files[0]);
+  await api('/api/images/upload',{method:'POST',body:fd});VIEWS.images()}};
+async function delImage(id){await api('/api/images/'+id,{method:'DELETE'});VIEWS.images()}
+
+VIEWS.ai=async()=>{const cfg=await api('/api/ai');const d=await api('/api/dashboard');
+ view.innerHTML=`<div class="panel"><h3>Knowledge base</h3><p>${d.products} products · ${d.references} reference catalogues · ${d.pending_review} awaiting verification. The more approved catalogues you save, the more the app reuses automatically.</p></div>
+ <div class="panel"><h3>AI provider (optional)</h3>
+ <p class="muted">Works fully without AI: matching, storage and Word generation are local. Connect any OpenAI-compatible provider (OpenAI, Gemini-compatible endpoint, local Ollama/LM Studio) only if you want AI-drafted descriptions. Nothing is sent anywhere unless enabled here.</p>
+ <label>Provider name</label><input id="aiProv" value="${esc(cfg.provider)}">
+ <label>Base URL (e.g. https://api.openai.com/v1 or http://localhost:11434/v1)</label><input id="aiUrl" value="${esc(cfg.base_url)}">
+ <label>Model</label><input id="aiModel" value="${esc(cfg.model)}">
+ <label>API key ${cfg.has_key?'(saved — leave blank to keep)':''}</label><input id="aiKey" type="password">
+ <label><input type="checkbox" id="aiOn" style="width:auto" ${cfg.enabled?'checked':''}> Enable AI descriptions</label><br>
+ <button class="btn" onclick="saveAI()">Save</button> <button class="btn alt" onclick="testAI()">Test connection</button>
+ <span id="aiMsg"></span></div>`};
+async function saveAI(){await api('/api/ai',{method:'PUT',headers:{'Content-Type':'application/json'},
+ body:JSON.stringify({provider:$('#aiProv').value,base_url:$('#aiUrl').value,model:$('#aiModel').value,
+ api_key:$('#aiKey').value,enabled:$('#aiOn').checked?1:0})});status('AI settings saved')}
+async function testAI(){$('#aiMsg').textContent='Testing…';const d=await api('/api/ai/test',{method:'POST'});
+ $('#aiMsg').textContent=d.ok?'✅ Connected: '+d.response:'⚠️ '+d.detail}
+
+VIEWS.history=async()=>{const h=await api('/api/history');const ps=await api('/api/projects');
+ view.innerHTML=`<div class="panel"><h3>Projects</h3>${ps.map(p=>`<p><b>${esc(p.name)}</b> <span class="muted">${p.status} · created ${p.created_at.slice(0,16)} · Excel: ${esc(p.excel_filename||'manual')}</span> <button class="btn small" onclick="openProject('${p.id}')">Reopen</button></p>`).join('')||'<p class="muted">None</p>'}</div>
+ <div class="panel"><h3>Activity</h3>${h.map(x=>`<p><span class="muted">${x.created_at.slice(0,16)}</span> ${esc(x.action)} — ${esc(x.detail)}</p>`).join('')}</div>`};
+
+VIEWS.settings=async()=>{view.innerHTML=`<div class="panel"><h3>Settings & data</h3>
+ <p class="muted">Database and files are stored locally in the app's <b>data</b> folder. Back up regularly.</p>
+ <a class="btn" href="/api/backup" style="text-decoration:none">⬇️ Download full backup (ZIP)</a>
+ <p class="muted">Restore: unzip the backup into the data folder while the app is stopped. Upload limit 100 MB per file. Macros in uploaded documents are never executed.</p></div>
+ <div class="panel"><h3>Honest capability notes</h3><ul>
+ <li>DOCX/PDF reference learning extracts real formatting, products, specs and images; layout recreation is close, not pixel-identical.</li>
+ <li>Specifications are never invented — unknown specs are marked "to be confirmed".</li>
+ <li>Bangla OCR needs Tesseract with the <b>ben</b> language pack; English OCR works out of the box.</li>
+ <li>Word page reordering is done on the rendered PDF (Word pages flow); originals are always preserved.</li></ul></div>`};
+
+/* ---------- Office Tools ---------- */
+VIEWS.office=async()=>{const tools=await api('/api/office/tools');window._tools=tools;
+ const cats=[...new Set(tools.map(t=>t.category))];
+ view.innerHTML=`<div class="panel"><h3>🛠️ Office Tools (${tools.length} tools)</h3>
+ <p class="muted">Upload files, pick a tool — or drop a file below and we'll suggest compatible tools. Multiple files = batch processing; failures are reported, never skipped silently.</p>
+ <input id="toolSearch" placeholder="🔍 Search tools, e.g. pdf to word, ocr, compress"></div>
+ <div id="toolList">${cats.map(c=>`<h3 class="cat-title">${c}</h3><div class="tool-grid">
+  ${tools.filter(t=>t.category===c).map(t=>`<div class="tool" onclick="openTool('${esc(t.name)}')"><b>${esc(t.name)}</b><small>${esc(t.description)}</small></div>`).join('')}</div>`).join('')}</div>`;
+ $('#toolSearch').oninput=e=>{const q=e.target.value.toLowerCase();
+  document.querySelectorAll('.tool').forEach(el=>el.style.display=el.textContent.toLowerCase().includes(q)?'':'none')}};
+function openTool(name){const t=window._tools.find(x=>x.name===name);
+ modal(`<h3>${esc(t.name)}</h3><p class="muted">${esc(t.description)}</p>
+ <label>Files (multiple = batch)</label><input type="file" id="toolFiles" multiple ${t.accept?`accept="${t.accept}"`:''}>
+ ${t.options.map(o=>`<label>${esc(o)}</label><input data-opt="${esc(o)}">`).join('')}
+ <button class="btn" onclick="runTool('${esc(t.name)}')">▶ Run</button><div id="toolResult"></div>`)}
+async function runTool(name){const fd=new FormData();fd.append('tool',name);
+ const opts={};document.querySelectorAll('[data-opt]').forEach(i=>{if(i.value)opts[i.dataset.opt]=i.value});
+ fd.append('options',JSON.stringify(opts));
+ [...$('#toolFiles').files].forEach(f=>fd.append('files',f));
+ $('#toolResult').innerHTML='<p>⏳ Processing…</p>';
+ try{const d=await api('/api/office/run',{method:'POST',body:fd});
+  $('#toolResult').innerHTML=`<p class="ok">✅ ${esc(d.message)}</p>
+  ${d.outputs.map(o=>`<p>⬇️ <a href="${o.download}">${esc(o.filename)}</a></p>`).join('')}
+  ${d.text?`<pre>${esc(d.text)}</pre>`:''}`;
+ }catch(e){$('#toolResult').innerHTML=`<p class="warn">⚠️ ${esc(e.message)}</p>`}}
+
+/* ---------- Visual Page Workspace ---------- */
+let WS={pages:[],selected:new Set(),undo:[],redo:[],zoom:1,current:0};
+function wsSnapshot(){WS.undo.push(JSON.stringify(WS.pages));WS.redo=[]}
+VIEWS.workspace=async()=>{
+ view.innerHTML=`<div class="panel"><h3>📄 Visual Page Workspace</h3>
+ <p class="muted">Upload PDF(s), Word/Excel/PowerPoint (rendered to pages), or images. See every real page, select, drag to reorder, rotate, delete, duplicate, extract, split into named groups, merge across documents — then export exactly what you see. Originals are preserved.</p>
+ <div class="drop" id="wsDrop">📂 Drop documents here or click<input type="file" id="wsFiles" multiple hidden accept=".pdf,.docx,.doc,.xlsx,.pptx,.jpg,.jpeg,.png,.webp,.bmp"></div>
+ <div id="wsMsg"></div></div><div id="wsArea"></div>`;
+ const drop=$('#wsDrop'),inp=$('#wsFiles');drop.onclick=()=>inp.click();
+ drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};drop.ondragleave=()=>drop.classList.remove('over');
+ drop.ondrop=e=>{e.preventDefault();wsUpload(e.dataTransfer.files)};inp.onchange=()=>wsUpload(inp.files)};
+async function wsUpload(files){status('Rendering page thumbnails…');const fd=new FormData();
+ [...files].forEach(f=>fd.append('files',f));
+ const d=await api('/api/workspace/upload',{method:'POST',body:fd});
+ WS.pages=[];WS.selected.clear();WS.undo=[];WS.redo=[];
+ $('#wsMsg').innerHTML=d.files.map(f=>f.error?`<p class="warn">⚠️ ${esc(f.file)}: ${esc(f.error)}</p>`
+   :`<p class="ok">✅ ${esc(f.file)} — ${f.pages.length} pages ${esc(f.note||'')}</p>`).join('');
+ d.files.filter(f=>!f.error).forEach(f=>f.pages.forEach(p=>WS.pages.push(
+   {file_id:f.file_id,file:f.file,page:p.page,thumb:p.thumb,preview:p.preview,
+    orientation:p.orientation,rotation:0,key:f.file_id+'-'+p.page+'-'+Math.random()})));
+ wsRender()}
+function wsRender(){const area=$('#wsArea');if(!area)return;
+ const sel=[...WS.selected];
+ area.innerHTML=`<div class="panel"><div class="toolbar">
+ <button class="btn small alt" onclick="wsSelectAll(true)">Select all</button>
+ <button class="btn small alt" onclick="wsSelectAll(false)">Deselect</button>
+ <button class="btn small alt" onclick="wsRotate(90)">⟳ Rotate selected 90°</button>
+ <button class="btn small alt" onclick="wsRotate(180)">Rotate 180°</button>
+ <button class="btn small alt" onclick="wsDuplicate()">Duplicate selected</button>
+ <button class="btn small danger" onclick="wsDelete()">Delete selected</button>
+ <button class="btn small alt" onclick="wsUndo()">↩ Undo</button>
+ <button class="btn small alt" onclick="wsRedo()">↪ Redo</button>
+ <button class="btn small alt" onclick="WS.zoom=Math.min(2,WS.zoom+0.2);wsRender()">Zoom +</button>
+ <button class="btn small alt" onclick="WS.zoom=Math.max(0.5,WS.zoom-0.2);wsRender()">Zoom −</button></div>
+ <p><b>${WS.pages.length} pages</b> · selected: ${sel.length?sel.map(k=>WS.pages.findIndex(p=>p.key===k)+1).join(', '):'none'}
+ · order: ${WS.pages.map(p=>p.page).join(', ')}</p>
+ <div class="ws-layout"><div class="thumbs" style="grid-template-columns:repeat(auto-fill,minmax(${Math.round(130*WS.zoom)}px,1fr))">
+ ${WS.pages.map((p,i)=>`<div class="thumb ${WS.selected.has(p.key)?'sel':''}" draggable="true"
+   onclick="wsClick(event,'${p.key}',${i})" ondragstart="wsDrag(event,${i})" ondragover="event.preventDefault()" ondrop="wsDropPage(event,${i})">
+   <img src="${p.thumb}" style="transform:rotate(${p.rotation}deg)">
+   <small>Page ${i+1} (orig ${p.page}) · ${p.orientation}${p.rotation?' · '+p.rotation+'°':''}<br>${esc(p.file)}</small>
+   <button class="btn small alt" onclick="event.stopPropagation();wsPreview(${i})">Preview</button></div>`).join('')}
+ </div><div><h4>Preview</h4><div id="wsPreview">${WS.pages[WS.current]?
+   `<img class="preview-img" src="${WS.pages[WS.current].preview}" style="transform:rotate(${WS.pages[WS.current].rotation}deg)">
+    <p>Page ${WS.current+1} of ${WS.pages.length}
+    <button class="btn small alt" onclick="wsPreview(${WS.current-1})">← Prev</button>
+    <button class="btn small alt" onclick="wsPreview(${WS.current+1})">Next →</button>
+    <button class="btn small alt" onclick="document.getElementById('wsPreview').requestFullscreen()">Full screen</button></p>`:'<p class="muted">No pages</p>'}
+ </div>
+ <h4>Export</h4>
+ <label>Output filename</label><input id="wsName" value="output.pdf">
+ <button class="btn" onclick="wsExport(false)">Export all pages as shown</button>
+ <button class="btn alt" onclick="wsExport(true)">Extract selected only</button>
+ <h4>Split into groups</h4>
+ <p class="muted">One group per line: <code>Name: 1-3</code> using displayed page numbers.</p>
+ <textarea id="wsGroups" rows="3" placeholder="Part 1: 1-3&#10;Part 2: 4-8"></textarea>
+ <button class="btn alt" onclick="wsSplit()">Split into named PDFs</button>
+ <div id="wsResult"></div></div></div></div>`}
+function wsClick(e,key,i){WS.current=i;
+ if(WS.selected.has(key))WS.selected.delete(key);else WS.selected.add(key);wsRender()}
+function wsSelectAll(on){WS.selected=on?new Set(WS.pages.map(p=>p.key)):new Set();wsRender()}
+let dragIdx=null;function wsDrag(e,i){dragIdx=i}
+function wsDropPage(e,i){e.preventDefault();if(dragIdx===null||dragIdx===i)return;wsSnapshot();
+ const[m]=WS.pages.splice(dragIdx,1);WS.pages.splice(i,0,m);dragIdx=null;wsRender()}
+function wsRotate(deg){wsSnapshot();WS.pages.forEach(p=>{if(WS.selected.has(p.key))p.rotation=(p.rotation+deg)%360});wsRender()}
+function wsDelete(){wsSnapshot();WS.pages=WS.pages.filter(p=>!WS.selected.has(p.key));WS.selected.clear();WS.current=0;wsRender()}
+function wsDuplicate(){wsSnapshot();const out=[];
+ WS.pages.forEach(p=>{out.push(p);if(WS.selected.has(p.key))out.push({...p,key:p.key+'-copy-'+Math.random()})});
+ WS.pages=out;wsRender()}
+function wsUndo(){if(!WS.undo.length)return;WS.redo.push(JSON.stringify(WS.pages));WS.pages=JSON.parse(WS.undo.pop());wsRender()}
+function wsRedo(){if(!WS.redo.length)return;WS.undo.push(JSON.stringify(WS.pages));WS.pages=JSON.parse(WS.redo.pop());wsRender()}
+function wsPreview(i){if(i<0||i>=WS.pages.length)return;WS.current=i;wsRender()}
+async function wsExport(selectedOnly){const pages=(selectedOnly?WS.pages.filter(p=>WS.selected.has(p.key)):WS.pages)
+  .map(p=>({file_id:p.file_id,page:p.page,rotation:p.rotation}));
+ if(!pages.length){alert('No pages selected');return}
+ status('Exporting PDF in displayed order…');
+ const d=await api('/api/workspace/export',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({name:$('#wsName').value,pages})});
+ $('#wsResult').innerHTML=`<p class="ok">✅ Exported ${d.pages} pages (verified: ${d.verified}) — <a href="${d.download}">${esc(d.filename)}</a></p>`}
+async function wsSplit(){const lines=$('#wsGroups').value.split('\n').filter(Boolean);const groups=[];
+ for(const ln of lines){const[name,range]=ln.split(':');const pages=[];
+  (range||'').split(',').forEach(part=>{part=part.trim();
+   if(part.includes('-')){const[a,b]=part.split('-').map(Number);
+    for(let i=a;i<=b;i++)if(WS.pages[i-1])pages.push(WS.pages[i-1])}
+   else if(WS.pages[+part-1])pages.push(WS.pages[+part-1])});
+  groups.push({name:(name||'part').trim()+'.pdf',
+   pages:pages.map(p=>({file_id:p.file_id,page:p.page,rotation:p.rotation}))})}
+ const d=await api('/api/workspace/split',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({groups})});
+ $('#wsResult').innerHTML=d.outputs.map(o=>`<p class="ok">✅ <a href="${o.download}">${esc(o.filename)}</a> — ${o.pages} pages</p>`).join('')}
+
+go('dashboard');

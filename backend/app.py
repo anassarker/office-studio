@@ -1,0 +1,520 @@
+import os, json, re, shutil, zipfile, hashlib
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+import db, extract, office
+from matching import normalize, best_match, score, level
+from docx_gen import generate, TEMPLATES
+import ai_provider
+
+db.init()
+app=FastAPI(title="AI Catalogue Maker + Office Tools")
+BASE=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MAX_MB=100
+ALLOWED_REF={".docx",".doc",".pdf",".jpg",".jpeg",".png",".txt"}
+def safe_name(n): return re.sub(r"[^\w.\- ]","_",os.path.basename(n or "file"))
+async def save_upload(up, folder):
+    data=await up.read()
+    if len(data)>MAX_MB*1024*1024: raise HTTPException(413,f"File exceeds {MAX_MB} MB limit")
+    name=safe_name(up.filename); path=os.path.join(db.STORAGE,folder,f"{db.uid()}_{name}")
+    open(path,"wb").write(data); return path,name,len(data)
+
+@app.get("/health")
+def health(): return {"ok":True,"app":"AI Catalogue Maker + Office Tools"}
+@app.get("/api/dashboard")
+def dashboard():
+    def c(sql): return db.row(sql)["c"]
+    storage=sum(os.path.getsize(os.path.join(r,f)) for r,_,fs in os.walk(db.STORAGE) for f in fs)
+    return {"references":c("SELECT COUNT(*) c FROM reference_catalogues"),
+      "products":c("SELECT COUNT(*) c FROM products"),
+      "projects":c("SELECT COUNT(*) c FROM projects"),
+      "generated":c("SELECT COUNT(*) c FROM generated_documents"),
+      "images":c("SELECT COUNT(*) c FROM product_images"),
+      "pending_review":c("SELECT COUNT(*) c FROM products WHERE verified=0"),
+      "storage_bytes":storage,
+      "recent_projects":db.rows("SELECT * FROM projects ORDER BY created_at DESC LIMIT 5"),
+      "recent_products":db.rows("SELECT id,name,category,verified,created_at FROM products ORDER BY created_at DESC LIMIT 8"),
+      "recent_references":db.rows("SELECT id,name,product_count,created_at FROM reference_catalogues ORDER BY created_at DESC LIMIT 5")}
+
+# ---------- Reference catalogues ----------
+@app.post("/api/references/upload")
+async def upload_refs(files:list[UploadFile]=File(...)):
+    results=[]
+    for up in files:
+        ext=os.path.splitext(up.filename or "")[1].lower()
+        if ext not in ALLOWED_REF:
+            results.append({"file":up.filename,"error":f"Unsupported type {ext}"}); continue
+        path,name,size=await save_upload(up,"references")
+        try:
+            if ext==".docx": profile,text,saved=extract.extract_docx(path,name)
+            elif ext==".pdf": profile,text,saved=extract.extract_pdf(path,name)
+            elif ext in (".jpg",".jpeg",".png"): profile,text,saved=extract.extract_image(path,name)
+            elif ext==".doc":
+                converted=office.libreoffice_convert(path,"docx")
+                profile,text,saved=extract.extract_docx(converted,name)
+                profile["note"]="Legacy DOC converted via LibreOffice for analysis; original preserved."
+            else:
+                text=open(path,encoding="utf-8",errors="ignore").read()
+                saved=extract.products_from_text(text,name)
+                profile={"font":"Calibri","layout":"image-left","heading_color":"1F4E79","accent_color":"2E75B6","products_detected":len(saved)}
+            rid=db.uid()
+            db.execute("INSERT INTO reference_catalogues VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (rid,os.path.splitext(name)[0],name,path,ext,size,json.dumps(profile),text,len(saved),db.now()))
+            db.audit("reference_upload",name)
+            results.append({"id":rid,"file":name,"products_detected":len(saved),
+                            "product_names":[p["name"] for p in saved],"profile":profile})
+        except Exception as e:
+            results.append({"file":name,"error":str(e)})
+    return {"results":results}
+@app.get("/api/references")
+def list_refs():
+    out=[]
+    for r in db.rows("SELECT id,name,filename,file_type,size,style_profile,product_count,created_at FROM reference_catalogues ORDER BY created_at DESC"):
+        r["style_profile"]=db.jload(r["style_profile"],{}); out.append(r)
+    return out
+@app.delete("/api/references/{rid}")
+def del_ref(rid:str):
+    r=db.row("SELECT * FROM reference_catalogues WHERE id=?",(rid,))
+    if not r: raise HTTPException(404,"Not found")
+    db.execute("DELETE FROM reference_catalogues WHERE id=?",(rid,))
+    return {"deleted":rid,"note":"Products already learned remain in the Product Library."}
+
+# ---------- Products ----------
+@app.get("/api/products")
+def list_products(q:str="",category:str="",brand:str="",verified:str=""):
+    sql="SELECT * FROM products WHERE 1=1"; args=[]
+    if q: sql+=" AND (name LIKE ? OR description LIKE ?)"; args+=[f"%{q}%",f"%{q}%"]
+    if category: sql+=" AND category=?"; args.append(category)
+    if brand: sql+=" AND brand=?"; args.append(brand)
+    if verified!="": sql+=" AND verified=?"; args.append(int(verified))
+    sql+=" ORDER BY updated_at DESC LIMIT 500"
+    out=[]
+    for p in db.rows(sql,tuple(args)):
+        p["specs"]=db.jload(p["specs"],[])
+        p["aliases"]=[a["alias"] for a in db.rows("SELECT alias FROM product_aliases WHERE product_id=?",(p["id"],))]
+        p["images"]=db.rows("SELECT id,filename,width,height FROM product_images WHERE product_id=?",(p["id"],))
+        p["catalogues"]=db.rows("""SELECT pr.id,pr.name FROM catalogue_products cp JOIN projects pr ON pr.id=cp.project_id WHERE cp.product_id=?""",(p["id"],))
+        out.append(p)
+    return out
+class ProductIn(BaseModel):
+    name:str; category:str=""; description:str=""; specs:list=[]; brand:str=""; model:str=""
+    manufacturer:str=""; origin:str=""; verified:int=0; aliases:list=[]
+@app.post("/api/products")
+def create_product(p:ProductIn):
+    rec=extract.upsert_product(p.name,p.description,p.specs,p.category,p.brand,p.model,p.manufacturer,p.origin,"manual",p.verified)
+    for al in p.aliases:
+        try: db.execute("INSERT INTO product_aliases VALUES(?,?,?,?)",(db.uid(),rec["id"],al,normalize(al)))
+        except Exception: pass
+    return rec
+@app.put("/api/products/{pid}")
+def update_product(pid:str,p:ProductIn):
+    old=db.row("SELECT * FROM products WHERE id=?",(pid,))
+    if not old: raise HTTPException(404,"Not found")
+    ver=db.row("SELECT COALESCE(MAX(version),0) v FROM product_versions WHERE product_id=?",(pid,))["v"]+1
+    db.execute("INSERT INTO product_versions VALUES(?,?,?,?,?,?)",(db.uid(),pid,ver,json.dumps(old),"Manual edit",db.now()))
+    db.execute("""UPDATE products SET name=?,normalized=?,category=?,description=?,specs=?,brand=?,model=?,
+        manufacturer=?,origin=?,verified=?,updated_at=? WHERE id=?""",
+        (p.name,normalize(p.name),p.category,p.description,json.dumps(p.specs),p.brand,p.model,
+         p.manufacturer,p.origin,p.verified,db.now(),pid))
+    return db.row("SELECT * FROM products WHERE id=?",(pid,))
+@app.delete("/api/products/{pid}")
+def delete_product(pid:str):
+    db.execute("DELETE FROM products WHERE id=?",(pid,)); return {"deleted":pid}
+@app.get("/api/products/{pid}/versions")
+def product_versions(pid:str):
+    return db.rows("SELECT * FROM product_versions WHERE product_id=? ORDER BY version DESC",(pid,))
+@app.post("/api/products/{pid}/image")
+async def product_image(pid:str,file:UploadFile=File(...)):
+    path,name,size=await save_upload(file,"images")
+    img=extract.save_image_bytes(open(path,"rb").read(),name,product_id=pid,source="upload")
+    return img
+@app.get("/api/images")
+def list_images():
+    return db.rows("""SELECT pi.*,p.name product_name FROM product_images pi
+        LEFT JOIN products p ON p.id=pi.product_id ORDER BY pi.created_at DESC LIMIT 500""")
+@app.post("/api/images/upload")
+async def upload_image(file:UploadFile=File(...)):
+    path,name,size=await save_upload(file,"images")
+    return extract.save_image_bytes(open(path,"rb").read(),name,source="upload")
+@app.delete("/api/images/{iid}")
+def del_image(iid:str):
+    db.execute("DELETE FROM product_images WHERE id=?",(iid,)); return {"deleted":iid}
+@app.get("/api/images/{iid}/file")
+def image_file(iid:str):
+    r=db.row("SELECT * FROM product_images WHERE id=?",(iid,))
+    if not r or not os.path.exists(r["stored_path"]): raise HTTPException(404,"Image not found")
+    return FileResponse(r["stored_path"])
+
+# ---------- Excel import ----------
+FIELD_HINTS={"name":["item","product","name","description","particular","equipment"],
+ "quantity":["qty","quantity","nos","pcs"],"unit":["unit","uom"],
+ "specs":["spec","technical","parameter"],"brand":["brand","manufacturer","make"],
+ "model":["model"],"category":["category","type","group"],"origin":["origin","country"]}
+def detect_mapping(headers):
+    mapping={}
+    for i,h in enumerate(headers):
+        hl=str(h or "").lower()
+        for field,hints in FIELD_HINTS.items():
+            if field not in mapping and any(x in hl for x in hints): mapping[field]=i
+    if "name" not in mapping and headers: mapping["name"]=0
+    return mapping
+@app.post("/api/excel/preview")
+async def excel_preview(file:UploadFile=File(...)):
+    path,name,size=await save_upload(file,"excel")
+    from openpyxl import load_workbook
+    try: wb=load_workbook(path,data_only=True)
+    except Exception as e: raise HTTPException(400,f"Cannot read Excel: {e}")
+    sheets={}
+    for ws in wb.worksheets:
+        rows=[[("" if c.value is None else str(c.value)) for c in row] for row in ws.iter_rows()]
+        rows=[r for r in rows if any(v.strip() for v in r)]
+        # header = first row with >=1 text cell that matches hints or first row
+        header_idx=0
+        for i,r in enumerate(rows[:5]):
+            if any(any(h in v.lower() for h in sum(FIELD_HINTS.values(),[])) for v in r): header_idx=i; break
+        headers=rows[header_idx] if rows else []
+        sheets[ws.title]={"headers":headers,"header_row":header_idx,
+            "suggested_mapping":detect_mapping(headers),
+            "rows":rows[header_idx+1:header_idx+201],"total_rows":max(0,len(rows)-header_idx-1)}
+    return {"excel_path":path,"filename":name,"sheets":sheets}
+
+class ProjectCreate(BaseModel):
+    name:str; excel_path:str=""; filename:str=""; sheet:str=""; mapping:dict={}
+    reference_id:str=""; template:str="classic"; manual_items:list=[]
+@app.post("/api/projects")
+def create_project(req:ProjectCreate):
+    pid=db.uid()
+    db.execute("INSERT INTO projects VALUES(?,?,?,?,?,?,?,?,?)",
+        (pid,req.name,req.reference_id or None,req.template,req.filename,req.excel_path,"draft",db.now(),db.now()))
+    items=[]
+    if req.manual_items:
+        items=req.manual_items
+    elif req.excel_path and os.path.exists(req.excel_path):
+        from openpyxl import load_workbook
+        wb=load_workbook(req.excel_path,data_only=True)
+        ws=wb[req.sheet] if req.sheet in wb.sheetnames else wb.active
+        rows=[[("" if c.value is None else str(c.value).strip()) for c in row] for row in ws.iter_rows()]
+        rows=[r for r in rows if any(r)]
+        headers=rows[0] if rows else []
+        # skip header if mapping points at header names
+        start=1 if any(any(h in v.lower() for h in sum(FIELD_HINTS.values(),[])) for v in headers) else 0
+        m=req.mapping or detect_mapping(headers)
+        seen=set()
+        for r in rows[start:]:
+            def get(f):
+                i=m.get(f); return r[i].strip() if i is not None and i<len(r) else ""
+            nm=get("name")
+            if not nm: continue
+            specs=[]
+            if get("specs"):
+                for part in re.split(r"[;\n]",get("specs")):
+                    mm=re.match(r"([^:]{2,60}):\s*(.+)",part.strip())
+                    if mm: specs.append({"key":mm.group(1).strip(),"value":mm.group(2).strip()})
+                    elif part.strip(): specs.append({"key":"Specification","value":part.strip()})
+            items.append({"name":nm,"quantity":get("quantity"),"unit":get("unit"),
+                "category":get("category"),"brand":get("brand"),"model":get("model"),
+                "origin":get("origin"),"specs":specs,
+                "duplicate":normalize(nm) in seen})
+            seen.add(normalize(nm))
+    products=db.rows("SELECT * FROM products"); aliases=db.rows("SELECT * FROM product_aliases")
+    for pos,it in enumerate(items):
+        match,sc,lv=best_match(it["name"],products,aliases)
+        desc=it.get("description",""); specs=it.get("specs",[]); img=None
+        brand,model,cat,man,org=it.get("brand",""),it.get("model",""),it.get("category",""),it.get("manufacturer",""),it.get("origin","")
+        if match and lv in ("exact","strong"):
+            desc=desc or match["description"]; specs=specs or db.jload(match["specs"],[])
+            brand=brand or match["brand"]; model=model or match["model"]; cat=cat or match["category"]
+            man=man or match["manufacturer"]; org=org or match["origin"]
+            im=db.row("SELECT id FROM product_images WHERE product_id=? LIMIT 1",(match["id"],))
+            img=im["id"] if im else None
+        needs=0 if (lv=="exact" and desc and specs) else 1
+        db.execute("INSERT INTO project_items VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (db.uid(),pid,pos,it["name"],it.get("quantity",""),it.get("unit",""),cat,desc,json.dumps(specs),
+             brand,model,man,org,img,match["id"] if match else None,lv,sc,needs))
+    db.audit("project_create",req.name)
+    return get_project(pid)
+@app.get("/api/projects")
+def list_projects():
+    out=[]
+    for p in db.rows("SELECT * FROM projects ORDER BY created_at DESC"):
+        p["item_count"]=db.row("SELECT COUNT(*) c FROM project_items WHERE project_id=?",(p["id"],))["c"]
+        p["documents"]=db.rows("SELECT id,filename,created_at FROM generated_documents WHERE project_id=? ORDER BY created_at DESC",(p["id"],))
+        out.append(p)
+    return out
+@app.get("/api/projects/{pid}")
+def get_project(pid:str):
+    p=db.row("SELECT * FROM projects WHERE id=?",(pid,))
+    if not p: raise HTTPException(404,"Project not found")
+    items=[]
+    for it in db.rows("SELECT * FROM project_items WHERE project_id=? ORDER BY position",(pid,)):
+        it["specs"]=db.jload(it["specs"],[]); items.append(it)
+    p["items"]=items
+    p["documents"]=db.rows("SELECT * FROM generated_documents WHERE project_id=? ORDER BY created_at DESC",(pid,))
+    for d in p["documents"]: d["qa"]=db.jload(d["qa"],{})
+    return p
+@app.delete("/api/projects/{pid}")
+def delete_project(pid:str):
+    db.execute("DELETE FROM projects WHERE id=?",(pid,))
+    return {"deleted":pid,"note":"Product Library records were not deleted."}
+@app.post("/api/projects/{pid}/duplicate")
+def duplicate_project(pid:str):
+    p=get_project(pid); nid=db.uid()
+    db.execute("INSERT INTO projects VALUES(?,?,?,?,?,?,?,?,?)",
+        (nid,p["name"]+" (copy)",p["reference_id"],p["template"],p["excel_filename"],p["excel_path"],"draft",db.now(),db.now()))
+    for it in p["items"]:
+        db.execute("INSERT INTO project_items VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (db.uid(),nid,it["position"],it["name"],it["quantity"],it["unit"],it["category"],it["description"],
+             json.dumps(it["specs"]),it["brand"],it["model"],it["manufacturer"],it["origin"],it["image_id"],
+             it["matched_product_id"],it["match_level"],it["match_score"],it["needs_review"]))
+    return get_project(nid)
+class ProjectUpdate(BaseModel):
+    name:str=""; template:str=""; reference_id:str=""
+@app.put("/api/projects/{pid}")
+def update_project(pid:str,u:ProjectUpdate):
+    p=db.row("SELECT * FROM projects WHERE id=?",(pid,))
+    if not p: raise HTTPException(404,"Not found")
+    db.execute("UPDATE projects SET name=?,template=?,reference_id=?,updated_at=? WHERE id=?",
+        (u.name or p["name"],u.template or p["template"],u.reference_id or p["reference_id"],db.now(),pid))
+    return get_project(pid)
+class ItemIn(BaseModel):
+    name:str=""; quantity:str=""; unit:str=""; category:str=""; description:str=""; specs:list=[]
+    brand:str=""; model:str=""; manufacturer:str=""; origin:str=""; image_id:str=""
+@app.put("/api/projects/{pid}/items/{iid}")
+def update_item(pid:str,iid:str,it:ItemIn):
+    db.execute("""UPDATE project_items SET name=?,quantity=?,unit=?,category=?,description=?,specs=?,
+        brand=?,model=?,manufacturer=?,origin=?,image_id=?,needs_review=0 WHERE id=? AND project_id=?""",
+        (it.name,it.quantity,it.unit,it.category,it.description,json.dumps(it.specs),it.brand,it.model,
+         it.manufacturer,it.origin,it.image_id or None,iid,pid))
+    return get_project(pid)
+@app.post("/api/projects/{pid}/items")
+def add_item(pid:str,it:ItemIn):
+    pos=db.row("SELECT COALESCE(MAX(position),-1)+1 p FROM project_items WHERE project_id=?",(pid,))["p"]
+    db.execute("INSERT INTO project_items VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (db.uid(),pid,pos,it.name,it.quantity,it.unit,it.category,it.description,json.dumps(it.specs),
+         it.brand,it.model,it.manufacturer,it.origin,it.image_id or None,None,"none",0,1))
+    return get_project(pid)
+@app.delete("/api/projects/{pid}/items/{iid}")
+def del_item(pid:str,iid:str):
+    db.execute("DELETE FROM project_items WHERE id=? AND project_id=?",(iid,pid)); return get_project(pid)
+class OrderIn(BaseModel): item_ids:list
+@app.post("/api/projects/{pid}/reorder")
+def reorder(pid:str,o:OrderIn):
+    for i,iid in enumerate(o.item_ids):
+        db.execute("UPDATE project_items SET position=? WHERE id=? AND project_id=?",(i,iid,pid))
+    return get_project(pid)
+@app.post("/api/projects/{pid}/items/{iid}/describe")
+def describe_item(pid:str,iid:str):
+    it=db.row("SELECT * FROM project_items WHERE id=?",(iid,))
+    if not it: raise HTTPException(404,"Item not found")
+    text,src=ai_provider.describe(it["name"],it["category"],db.jload(it["specs"],[]),it["brand"],it["model"])
+    db.execute("UPDATE project_items SET description=? WHERE id=?",(text,iid))
+    return {"description":text,"source":src}
+@app.post("/api/projects/{pid}/generate")
+def generate_catalogue(pid:str):
+    p=get_project(pid)
+    profile=None
+    if p.get("reference_id"):
+        ref=db.row("SELECT * FROM reference_catalogues WHERE id=?",(p["reference_id"],))
+        if ref: profile=db.jload(ref["style_profile"],{})
+    fname=re.sub(r"[^\w\- ]","_",p["name"])+".docx"
+    out=os.path.join(db.STORAGE,"generated",f"{db.uid()}_{fname}")
+    qa=generate(p,p["items"],profile,out)
+    did=db.uid()
+    db.execute("INSERT INTO generated_documents VALUES(?,?,?,?,?,?)",(did,pid,fname,out,json.dumps(qa),db.now()))
+    db.execute("UPDATE projects SET status='generated',updated_at=? WHERE id=?",(db.now(),pid))
+    db.audit("catalogue_generated",p["name"])
+    return {"document_id":did,"filename":fname,"qa":qa,
+            "download":f"/api/documents/{did}/download"}
+@app.get("/api/documents/{did}/download")
+def download_doc(did:str):
+    d=db.row("SELECT * FROM generated_documents WHERE id=?",(did,))
+    if not d or not os.path.exists(d["stored_path"]): raise HTTPException(404,"Document not found")
+    return FileResponse(d["stored_path"],filename=d["filename"])
+@app.post("/api/projects/{pid}/save-to-library")
+def save_to_library(pid:str):
+    p=get_project(pid); saved=[]
+    for it in p["items"]:
+        rec=extract.upsert_product(it["name"],it["description"],it["specs"],it["category"],it["brand"],
+            it["model"],it["manufacturer"],it["origin"],f"catalogue:{p['name']}",verified=1,image_id=it.get("image_id"))
+        if rec:
+            saved.append(rec["name"])
+            try: db.execute("INSERT INTO catalogue_products VALUES(?,?,?)",(db.uid(),pid,rec["id"]))
+            except Exception: pass
+    return {"saved":saved,"count":len(saved)}
+
+@app.get("/api/templates")
+def templates():
+    refs=[{"id":r["id"],"name":"Reference: "+r["name"],"profile":db.jload(r["style_profile"],{})}
+          for r in db.rows("SELECT * FROM reference_catalogues ORDER BY created_at DESC")]
+    return {"builtin":[{"id":k,**v} for k,v in TEMPLATES.items()],"references":refs}
+
+# ---------- AI settings ----------
+@app.get("/api/ai")
+def get_ai():
+    cfg=db.row("SELECT provider,base_url,model,enabled,(api_key!='') has_key FROM ai_config WHERE id=1")
+    return cfg
+class AIIn(BaseModel):
+    provider:str="local"; base_url:str=""; model:str=""; api_key:str=""; enabled:int=0
+@app.put("/api/ai")
+def put_ai(a:AIIn):
+    old=db.row("SELECT * FROM ai_config WHERE id=1")
+    key=a.api_key if a.api_key else old["api_key"]
+    db.execute("UPDATE ai_config SET provider=?,base_url=?,model=?,api_key=?,enabled=? WHERE id=1",
+        (a.provider,a.base_url,a.model,key,a.enabled))
+    return get_ai()
+@app.post("/api/ai/test")
+def test_ai():
+    text,src=ai_provider.call_ai("Reply with exactly: OK")
+    return {"ok":text is not None,"response":text,"detail":src}
+
+@app.post("/api/backup")
+def backup():
+    path=os.path.join(db.STORAGE,"backups",f"backup_{db.now()[:10]}_{db.uid()}.zip")
+    with zipfile.ZipFile(path,"w",zipfile.ZIP_DEFLATED) as z:
+        z.write(db.DB_PATH,"catalogue.db")
+        for root,_,files in os.walk(db.STORAGE):
+            for f in files:
+                full=os.path.join(root,f)
+                if full!=path: z.write(full,os.path.relpath(full,db.DATA))
+    return FileResponse(path,filename=os.path.basename(path))
+
+@app.post("/api/sample-data")
+def sample_data():
+    samples=[
+     ("Multipara Monitor","Patient Monitoring","Multi-parameter patient monitor for continuous monitoring of ECG, SpO2, NIBP, respiration and temperature in ICU, CCU and emergency care.",
+      [{"key":"Display","value":"12.1 inch TFT"},{"key":"Parameters","value":"ECG, SpO2, NIBP, RESP, TEMP"},{"key":"Battery","value":"Rechargeable, up to 4 hours"}]),
+     ("Infusion Pump","Infusion Therapy","Volumetric infusion pump for accurate, controlled delivery of IV fluids and medication.",
+      [{"key":"Flow Rate","value":"0.1–1200 ml/h"},{"key":"Accuracy","value":"±5%"},{"key":"Alarms","value":"Occlusion, air-in-line, door open"}]),
+     ("Syringe Pump","Infusion Therapy","Syringe pump for precise low-volume drug delivery in critical care and neonatal units.",
+      [{"key":"Syringe Sizes","value":"10/20/30/50 ml"},{"key":"Flow Rate","value":"0.1–1500 ml/h"}]),
+     ("Ventilator","Respiratory Care","ICU ventilator supporting invasive and non-invasive ventilation modes for adult and paediatric patients.",
+      [{"key":"Modes","value":"VCV, PCV, SIMV, CPAP"},{"key":"Tidal Volume","value":"20–2000 ml"}]),
+     ("ICU Bed","Hospital Furniture","Electric ICU bed with height, backrest and knee-rest adjustment and side rails.",
+      [{"key":"Functions","value":"5-function electric"},{"key":"Safe Working Load","value":"250 kg"}]),
+     ("Suction Machine","Respiratory Care","Portable suction machine for airway clearance in wards, OT and emergency.",
+      [{"key":"Vacuum","value":"-80 kPa max"},{"key":"Jar Capacity","value":"1000 ml"}]),
+    ]
+    for name,cat,desc,specs in samples:
+        extract.upsert_product(name,desc,specs,cat,source="sample",verified=1)
+    try: db.execute("INSERT INTO product_aliases VALUES(?,?,?,?)",
+        (db.uid(),db.row("SELECT id FROM products WHERE normalized=?",(normalize("Multipara Monitor"),))["id"],
+         "Multi Parameter Patient Monitor",normalize("Multi Parameter Patient Monitor")))
+    except Exception: pass
+    return {"added":len(samples)}
+
+# ---------- Office Tools ----------
+@app.get("/api/office/tools")
+def office_tools():
+    return [{"category":t["category"],"name":t["name"],"description":t["description"],
+             "accept":t["accept"],"options":t["options"]} for t in office.TOOLS.values()]
+@app.post("/api/office/run")
+async def office_run(tool:str=Form(...),options:str=Form("{}"),files:list[UploadFile]=File(default=[])):
+    paths=[]
+    for up in files:
+        if up.filename:
+            p,n,s=await save_upload(up,"generated"); paths.append(p)
+    try:
+        opts=json.loads(options or "{}")
+    except Exception: opts={}
+    # batch: run per-file for single-file tools when many files, collect failures honestly
+    try:
+        outputs,msg,text=office.run_tool(tool,paths,opts)
+        return {"ok":True,"message":msg,"text":text,
+                "outputs":[{"filename":os.path.basename(o),"download":f"/api/office/download?path={os.path.basename(o)}"} for o in outputs]}
+    except Exception as e:
+        return JSONResponse({"ok":False,"error":str(e)},status_code=400)
+@app.get("/api/office/download")
+def office_download(path:str):
+    full=os.path.join(db.STORAGE,"generated",os.path.basename(path))
+    if not os.path.exists(full): raise HTTPException(404,"File not found (may have been cleaned)")
+    return FileResponse(full,filename=os.path.basename(path).split("_",1)[-1])
+@app.get("/api/history")
+def history():
+    return db.rows("SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 100")
+
+# ---------- Visual Document Workspace ----------
+WS_FILES={}
+@app.post("/api/workspace/upload")
+async def ws_upload(files:list[UploadFile]=File(...)):
+    import fitz; result=[]
+    for up in files:
+        path,name,size=await save_upload(up,"references")
+        ext=os.path.splitext(name)[1].lower(); pdf_path=path; kind="pdf"
+        try:
+            if ext in (".docx",".doc",".xlsx",".pptx"):
+                pdf_path=office.libreoffice_convert(path,"pdf"); kind="document"
+            elif ext in (".jpg",".jpeg",".png",".webp",".bmp"):
+                pdf_path=office.images_to_pdf([path],{"name":name+".pdf"})[0][0]; kind="image"
+            elif ext!=".pdf":
+                result.append({"file":name,"error":"Unsupported for visual workspace"}); continue
+            d=fitz.open(pdf_path)
+            fid=db.uid(); WS_FILES[fid]=pdf_path
+            pages=[{"page":i+1,"width":round(pg.rect.width),"height":round(pg.rect.height),
+                    "orientation":"landscape" if pg.rect.width>pg.rect.height else "portrait",
+                    "thumb":f"/api/workspace/thumb/{fid}/{i+1}?dpi=70",
+                    "preview":f"/api/workspace/thumb/{fid}/{i+1}?dpi=160"} for i,pg in enumerate(d)]
+            result.append({"file_id":fid,"file":name,"kind":kind,"pages":pages,
+                           "note":"Word/Office files are rendered to PDF pages for visual work; export is PDF. Original preserved." if kind=="document" else ""})
+        except Exception as e:
+            result.append({"file":name,"error":str(e)})
+    return {"files":result}
+@app.get("/api/workspace/thumb/{fid}/{page}")
+def ws_thumb(fid:str,page:int,dpi:int=80):
+    import fitz
+    path=WS_FILES.get(fid)
+    if not path or not os.path.exists(path): raise HTTPException(404,"Workspace file expired — upload again")
+    d=fitz.open(path)
+    if page<1 or page>len(d): raise HTTPException(404,"Page out of range")
+    pix=d[page-1].get_pixmap(dpi=min(dpi,250))
+    out=os.path.join(db.STORAGE,"generated",f"thumb_{fid}_{page}_{dpi}.png"); pix.save(out)
+    return FileResponse(out,media_type="image/png")
+class WSPage(BaseModel):
+    file_id:str; page:int; rotation:int=0
+class WSExport(BaseModel):
+    name:str="workspace-output.pdf"; pages:list
+@app.post("/api/workspace/export")
+def ws_export(req:WSExport):
+    import fitz; out=fitz.open()
+    for p in req.pages:
+        src=WS_FILES.get(p["file_id"])
+        if not src: raise HTTPException(400,"A workspace file expired — re-upload and retry")
+        d=fitz.open(src); idx=p["page"]-1
+        out.insert_pdf(d,from_page=idx,to_page=idx)
+        if p.get("rotation"):
+            pg=out[-1]; pg.set_rotation((pg.rotation+p["rotation"])%360)
+    fname=safe_name(req.name if req.name.endswith(".pdf") else req.name+".pdf")
+    path=os.path.join(db.STORAGE,"generated",f"{db.uid()}_{fname}"); out.save(path)
+    # verify
+    check=fitz.open(path)
+    return {"filename":fname,"pages":len(check),
+            "download":f"/api/office/download?path={os.path.basename(path)}",
+            "verified":len(check)==len(req.pages)}
+class WSSplit(BaseModel):
+    groups:list  # [{name, pages:[{file_id,page,rotation}]}]
+@app.post("/api/workspace/split")
+def ws_split(req:WSSplit):
+    results=[]
+    for g in req.groups:
+        r=ws_export(WSExport(name=g.get("name","part.pdf"),pages=g["pages"]))
+        results.append(r)
+    return {"outputs":results}
+
+import base64 as _b64
+@app.middleware("http")
+async def _auth(request, call_next):
+    pw=os.environ.get("APP_PASSWORD","")
+    if pw and request.url.path!="/health":
+        auth=request.headers.get("authorization","")
+        ok=False
+        if auth.startswith("Basic "):
+            try: ok=_b64.b64decode(auth[6:]).decode().split(":",1)[1]==pw
+            except Exception: ok=False
+        if not ok:
+            return JSONResponse({"detail":"Password required"},status_code=401,
+                headers={"WWW-Authenticate":'Basic realm="Catalogue Maker"'})
+    return await call_next(request)
+app.mount("/",StaticFiles(directory=os.path.join(BASE,"frontend"),html=True),name="frontend")
+if __name__=="__main__":
+    import uvicorn
+    uvicorn.run(app,host="0.0.0.0",port=int(os.environ.get("PORT",8765)))

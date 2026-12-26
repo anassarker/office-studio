@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: ai-catalogue-maker
+    runtime: docker
+    plan: free
+    branch: main
+    autoDeploy: true
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: 8765
