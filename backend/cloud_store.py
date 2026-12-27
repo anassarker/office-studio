@@ -26,7 +26,9 @@ def push():
             data=json.dumps({k:p[k] for k in ("name","category","description","specs","brand","model","manufacturer","origin")})
             _query("INSERT INTO cloud_products(name,data) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET data=excluded.data",[p["name"],data])
         names={p["id"]:p["name"] for p in products}
+        existing={r["id"] for r in _query("SELECT id FROM cloud_images")}
         for im in db.rows("SELECT * FROM product_images"):
+            if im["id"] in existing: continue
             if os.path.exists(im["stored_path"]) and os.path.getsize(im["stored_path"])<1400000:
                 _query("INSERT INTO cloud_images(id,product_name,data) VALUES(?,?,?) ON CONFLICT(id) DO NOTHING",
                        [im["id"],names.get(im["product_id"]),
