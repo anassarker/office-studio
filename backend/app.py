@@ -3,7 +3,7 @@ from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-import db, extract, office
+import db, extract, office, cloud_store
 from matching import normalize, best_match, score, level
 from docx_gen import generate, TEMPLATES
 import ai_provider
@@ -20,6 +20,13 @@ async def save_upload(up, folder):
     name=safe_name(up.filename); path=os.path.join(db.STORAGE,folder,f"{db.uid()}_{name}")
     open(path,"wb").write(data); return path,name,len(data)
 
+@app.on_event("startup")
+def _cloud_restore():
+    def run():
+        try:
+            cloud_store.init(); cloud_store.pull()
+        except Exception: pass
+    threading.Thread(target=run,daemon=True).start()
 @app.get("/health")
 def health(): return {"ok":True,"app":"Office Studio","version":"1.0.1"}
 @app.get("/api/dashboard")
@@ -59,6 +66,7 @@ def _process_ref(job_id,path,name,size,ext):
         db.execute("INSERT INTO reference_catalogues VALUES(?,?,?,?,?,?,?,?,?,?)",
             (rid,os.path.splitext(name)[0],name,path,ext,size,json.dumps(profile),text,len(saved),db.now()))
         db.audit("reference_upload",name)
+        threading.Thread(target=lambda: cloud_store.push(),daemon=True).start()
         _job_set(job_id,"done",{"id":rid,"file":name,
             "products_detected":len(saved),"product_names":[p["name"] for p in saved]})
     except Exception as e:
