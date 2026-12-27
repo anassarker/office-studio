@@ -99,9 +99,9 @@ def generate(project, items, profile, out_path):
     for group,gitems in groupby(items,key=lambda it: it.get("category") or "General"):
         gitems=list(gitems)
         doc.add_heading(f"Group: {group}",level=1)
-        tbl=doc.add_table(rows=1,cols=4); tbl.style='Table Grid'; tbl.alignment=WD_TABLE_ALIGNMENT.CENTER
-        widths=[Cm(1.4),Cm(8.5),Cm(4.2),Cm(2.4)]
-        for i,h in enumerate(["SL No","Item Name & Specification","Picture","Qty / Unit"]):
+        tbl=doc.add_table(rows=1,cols=5); tbl.style='Table Grid'; tbl.alignment=WD_TABLE_ALIGNMENT.CENTER
+        widths=[Cm(1.3),Cm(5.5),Cm(1.8),Cm(4.7),Cm(3.7)]
+        for i,h in enumerate(["SL No","Item Name","Unit","Specification","Picture"]):
             set_cell(tbl.rows[0].cells[i],h,bold=True,color="FFFFFF",font=tpl["font"])
             shade(tbl.rows[0].cells[i],tpl["accent_color"]); tbl.rows[0].cells[i].width=widths[i]
         for it in gitems:
@@ -112,29 +112,30 @@ def generate(project, items, profile, out_path):
             r=p.add_run(it["name"]); r.bold=True; r.font.size=Pt(11); r.font.name=tpl["font"]
             meta=[(k,it.get(f)) for k,f in [("Brand","brand"),("Model","model"),
                   ("Manufacturer","manufacturer"),("Origin","origin")] if it.get(f)]
+            set_cell(cells[2],it.get("unit") or "—",font=tpl["font"])
+            cells[3].text=""
             for k,v in meta:
-                p=cells[1].add_paragraph(); r=p.add_run(f"{k}: "); r.bold=True; r.font.size=Pt(9)
+                p=cells[3].add_paragraph(); r=p.add_run(f"{k}: "); r.bold=True; r.font.size=Pt(9)
                 r2=p.add_run(str(v)); r2.font.size=Pt(9)
             specs=db.jload(it.get("specs"),[]) if isinstance(it.get("specs"),str) else (it.get("specs") or [])
             for sp in specs:
-                p=cells[1].add_paragraph(style='List Bullet')
+                p=cells[3].add_paragraph(style='List Bullet')
                 r=p.add_run(f"{sp.get('key','')}: "); r.bold=True; r.font.size=Pt(9)
                 r2=p.add_run(str(sp.get("value",""))); r2.font.size=Pt(9)
             if it.get("description"):
-                p=cells[1].add_paragraph(); r=p.add_run(it["description"]); r.font.size=Pt(9)
+                p=cells[3].add_paragraph(); r=p.add_run(it["description"]); r.font.size=Pt(9)
             img_path=None
             if it.get("image_id"):
                 rec=db.row("SELECT * FROM product_images WHERE id=?",(it["image_id"],))
                 if rec and os.path.exists(rec["stored_path"]): img_path=rec["stored_path"]
-            cells[2].text=""
+            cells[4].text=""
             if img_path:
-                pp=cells[2].paragraphs[0]; pp.alignment=WD_ALIGN_PARAGRAPH.CENTER
+                pp=cells[4].paragraphs[0]; pp.alignment=WD_ALIGN_PARAGRAPH.CENTER
                 try: pp.add_run().add_picture(img_path,width=Cm(3.6))
                 except Exception: pass
             else:
-                set_cell(cells[2],"—",font=tpl["font"])
-            qty=" ".join(str(x) for x in [it.get("quantity"),it.get("unit")] if x)
-            set_cell(cells[3],qty or "—",font=tpl["font"])
+                set_cell(cells[4],"—",font=tpl["font"])
+            if not cells[3].text.strip(): set_cell(cells[3],"—",font=tpl["font"])
             if sl%2==0:
                 for c in cells: shade(c,"F7FAFE")
         doc.add_paragraph()
