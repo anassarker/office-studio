@@ -207,8 +207,12 @@ async function genCat(pid){status('Building Word document & checking formatting�
 async function saveLib(pid){const d=await api(`/api/projects/${pid}/save-to-library`,{method:'POST'});
  status(`Saved ${d.count} products to the permanent library`)}
 
-VIEWS.library=async()=>{const ps=await api('/api/projects');
- view.innerHTML=`<div class="panel"><h3>Catalogue Library (${ps.length})</h3>
+VIEWS.library=async()=>{const ps=await api('/api/projects');const gens=await api('/api/generated');window._gens=gens;
+ view.innerHTML=`<div class="panel"><h3>✅ Final Catalogues — Complete (${gens.length})</h3>
+ ${gens.map(g=>`<p><b>${esc(g.filename)}</b> <span class="badge b-exact">✅ Complete</span>
+ <span class="muted">${esc(g.project_name||'')} · ${g.created_at.slice(0,16)}</span>
+ <a class="btn small" href="/api/documents/${g.id}/download">⬇ Download</a></p>`).join('')||'<p class="muted">No final catalogue yet — generate one and it will appear here.</p>'}</div>
+ <div class="panel"><h3>Catalogue Library (${ps.length})</h3>
  ${ps.map(p=>`<p><b>${esc(p.name)}</b> <span class="muted">${p.item_count} items · ${p.status} · ${p.created_at.slice(0,10)}</span>
  <button class="btn small" onclick="openProject('${p.id}')">Open / edit</button>
  ${p.documents[0]?`<a class="btn small alt" href="/api/documents/${p.documents[0].id}/download">Download DOCX</a>`:''}

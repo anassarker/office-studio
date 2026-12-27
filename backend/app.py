@@ -371,6 +371,11 @@ def generate_catalogue(pid:str):
     db.audit("catalogue_generated",p["name"])
     return {"document_id":did,"filename":fname,"qa":qa,
             "download":f"/api/documents/{did}/download"}
+@app.get("/api/generated")
+def list_generated():
+    return db.rows("""SELECT g.id,g.filename,g.created_at,g.qa,p.name project_name,p.status
+      FROM generated_documents g LEFT JOIN projects p ON p.id=g.project_id
+      ORDER BY g.created_at DESC""")
 @app.get("/api/documents/{did}/download")
 def download_doc(did:str):
     d=db.row("SELECT * FROM generated_documents WHERE id=?",(did,))

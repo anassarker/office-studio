@@ -93,56 +93,51 @@ def generate(project, items, profile, out_path):
         cells=tbl.add_row().cells
         set_cell(cells[0],idx,font=tpl["font"]); set_cell(cells[1],it["name"],font=tpl["font"]); set_cell(cells[2],it.get("category") or "—",font=tpl["font"])
     if tpl.get("layout")!="compact": doc.add_page_break()
-    # Products grouped by category/sheet
-    last_group=None
-    for idx,it in enumerate(items):
-        group=it.get("category") or "General"
-        if group!=last_group:
-            if idx>0 and tpl.get("layout")!="compact": doc.add_page_break()
-            doc.add_heading(f"Group: {group}",level=1)
-            last_group=group
-        elif idx>0 and tpl.get("layout")!="compact": doc.add_page_break()
-        doc.add_heading(f"{idx+1}. {it['name']}",level=2)
-        meta=[(k,it.get(f)) for k,f in [("Category","category"),("Brand","brand"),("Model","model"),
-              ("Manufacturer","manufacturer"),("Country of Origin","origin"),("Quantity","quantity"),("Unit","unit")] if it.get(f)]
-        img_path=None
-        if it.get("image_id"):
-            rec=db.row("SELECT * FROM product_images WHERE id=?",(it["image_id"],))
-            if rec and os.path.exists(rec["stored_path"]): img_path=rec["stored_path"]
-        desc=it.get("description") or "Description to be added — pending review."
-        if tpl.get("layout")=="image-left" and img_path:
-            t2=doc.add_table(rows=1,cols=2); t2.autofit=True
-            c0,c1=t2.rows[0].cells; c0.width=Cm(6.5); c1.width=Cm(10)
-            try: c0.paragraphs[0].add_run().add_picture(img_path,width=Cm(6))
-            except Exception: pass
-            c1.text=""; p=c1.paragraphs[0]; p.add_run(desc).font.size=Pt(float(tpl.get("body_size",11)))
+    # Standard catalogue format: groupwise table, SL + item name/spec + picture beside
+    from itertools import groupby
+    sl=0
+    for group,gitems in groupby(items,key=lambda it: it.get("category") or "General"):
+        gitems=list(gitems)
+        doc.add_heading(f"Group: {group}",level=1)
+        tbl=doc.add_table(rows=1,cols=4); tbl.style='Table Grid'; tbl.alignment=WD_TABLE_ALIGNMENT.CENTER
+        widths=[Cm(1.4),Cm(8.5),Cm(4.2),Cm(2.4)]
+        for i,h in enumerate(["SL No","Item Name & Specification","Picture","Qty / Unit"]):
+            set_cell(tbl.rows[0].cells[i],h,bold=True,color="FFFFFF",font=tpl["font"])
+            shade(tbl.rows[0].cells[i],tpl["accent_color"]); tbl.rows[0].cells[i].width=widths[i]
+        for it in gitems:
+            sl+=1; cells=tbl.add_row().cells
+            for i,w in enumerate(widths): cells[i].width=w
+            set_cell(cells[0],sl,font=tpl["font"])
+            cells[1].text=""; p=cells[1].paragraphs[0]
+            r=p.add_run(it["name"]); r.bold=True; r.font.size=Pt(11); r.font.name=tpl["font"]
+            meta=[(k,it.get(f)) for k,f in [("Brand","brand"),("Model","model"),
+                  ("Manufacturer","manufacturer"),("Origin","origin")] if it.get(f)]
             for k,v in meta:
-                p=c1.add_paragraph(); r=p.add_run(f"{k}: "); r.bold=True; p.add_run(str(v))
-        else:
+                p=cells[1].add_paragraph(); r=p.add_run(f"{k}: "); r.bold=True; r.font.size=Pt(9)
+                r2=p.add_run(str(v)); r2.font.size=Pt(9)
+            specs=db.jload(it.get("specs"),[]) if isinstance(it.get("specs"),str) else (it.get("specs") or [])
+            for sp in specs:
+                p=cells[1].add_paragraph(style='List Bullet')
+                r=p.add_run(f"{sp.get('key','')}: "); r.bold=True; r.font.size=Pt(9)
+                r2=p.add_run(str(sp.get("value",""))); r2.font.size=Pt(9)
+            if it.get("description"):
+                p=cells[1].add_paragraph(); r=p.add_run(it["description"]); r.font.size=Pt(9)
+            img_path=None
+            if it.get("image_id"):
+                rec=db.row("SELECT * FROM product_images WHERE id=?",(it["image_id"],))
+                if rec and os.path.exists(rec["stored_path"]): img_path=rec["stored_path"]
+            cells[2].text=""
             if img_path:
-                p=doc.add_paragraph(); p.alignment=WD_ALIGN_PARAGRAPH.CENTER
-                try: p.add_run().add_picture(img_path,width=Cm(9 if tpl.get("layout")!="compact" else 5))
+                pp=cells[2].paragraphs[0]; pp.alignment=WD_ALIGN_PARAGRAPH.CENTER
+                try: pp.add_run().add_picture(img_path,width=Cm(3.6))
                 except Exception: pass
-            doc.add_paragraph(desc)
-            if meta:
-                p=doc.add_paragraph()
-                for k,v in meta:
-                    r=p.add_run(f"{k}: "); r.bold=True; p.add_run(f"{v}   ")
-        specs=db.jload(it.get("specs"),[]) if isinstance(it.get("specs"),str) else (it.get("specs") or [])
-        if specs:
-            doc.add_heading("Technical Specifications",level=3)
-            st=doc.add_table(rows=1,cols=2); st.style='Table Grid'
-            set_cell(st.rows[0].cells[0],"Specification",bold=True,color="FFFFFF",font=tpl["font"]); shade(st.rows[0].cells[0],tpl["accent_color"])
-            set_cell(st.rows[0].cells[1],"Details",bold=True,color="FFFFFF",font=tpl["font"]); shade(st.rows[0].cells[1],tpl["accent_color"])
-            for ri,sp in enumerate(specs):
-                cells=st.add_row().cells
-                set_cell(cells[0],sp.get("key",""),bold=True,font=tpl["font"])
-                set_cell(cells[1],sp.get("value",""),font=tpl["font"])
-                if ri%2==0:
-                    shade(cells[0],"EEF4FB"); shade(cells[1],"F7FAFE")
-        else:
-            p=doc.add_paragraph(); r=p.add_run("Technical specifications: to be confirmed (not fabricated).")
-            r.italic=True; r.font.color.rgb=RGBColor.from_string("B45309")
+            else:
+                set_cell(cells[2],"—",font=tpl["font"])
+            qty=" ".join(str(x) for x in [it.get("quantity"),it.get("unit")] if x)
+            set_cell(cells[3],qty or "—",font=tpl["font"])
+            if sl%2==0:
+                for c in cells: shade(c,"F7FAFE")
+        doc.add_paragraph()
     doc.core_properties.title=project["name"]
     doc.core_properties.author="AI Catalogue Maker"
     doc.save(out_path)
