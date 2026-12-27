@@ -1,11 +1,15 @@
 import re, difflib
 STOP={"the","a","an","for","with","and","of","medical","equipment","device","unit","system"}
-SYN={"multipara":"multiparameter","multi":"multiparameter","parameter":"multiparameter","ecg":"electrocardiograph","bp":"blood pressure","spo2":"oxygen saturation"}
+SYN={"multipara":"multiparameter","multi":"multiparameter","parameter":"multiparameter","ecg":"electrocardiograph","bp":"blood pressure","spo2":"oxygen saturation",
+"tab":"tablet","inj":"injection","cap":"capsule","syp":"syrup","oint":"ointment","sol":"solution","susp":"suspension",
+"mg":"","ml":"","gm":"","g":"","mcg":"","iu":"","pcs":"","pc":"","no":"","nos":"","x":""}
 def normalize(name):
     s=re.sub(r"[^a-z0-9 ]"," ",(name or "").lower())
     words=[]
     for w in s.split():
+        if w.isdigit(): continue
         w=SYN.get(w,w)
+        if len(w)>3 and w.endswith("s"): w=w[:-1]
         for x in w.split():
             if x not in STOP: words.append(x)
     return " ".join(words)

@@ -245,7 +245,7 @@ def create_project(req:ProjectCreate):
         match,sc,lv=best_match(it["name"],products,aliases)
         desc=it.get("description",""); specs=it.get("specs",[]); img=None
         brand,model,cat,man,org=it.get("brand",""),it.get("model",""),it.get("category",""),it.get("manufacturer",""),it.get("origin","")
-        if match and lv in ("exact","strong"):
+        if match and lv in ("exact","strong","possible"):
             desc=desc or match["description"]; specs=specs or db.jload(match["specs"],[])
             brand=brand or match["brand"]; model=model or match["model"]; cat=cat or match["category"]
             man=man or match["manufacturer"]; org=org or match["origin"]
