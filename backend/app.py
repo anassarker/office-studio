@@ -531,8 +531,15 @@ def office_download(path:str):
     return FileResponse(full,filename=os.path.basename(path).split("_",1)[-1])
 @app.post("/api/cloud-push")
 def cloud_push():
-    threading.Thread(target=lambda: cloud_store.push(),daemon=True).start()
-    return {"ok":True,"enabled":cloud_store.enabled()}
+    try: return {"ok":True,"enabled":cloud_store.enabled(),**cloud_store.push()}
+    except Exception as e: return {"ok":False,"error":str(e)[:200]}
+@app.get("/api/cloud-status")
+def cloud_status():
+    if not cloud_store.enabled(): return {"enabled":False}
+    cloud_store.init()
+    return {"enabled":True,
+      "cloud_products":cloud_store._query("SELECT COUNT(*) c FROM cloud_products")[0]["c"],
+      "cloud_images":cloud_store._query("SELECT COUNT(*) c FROM cloud_images")[0]["c"]}
 @app.get("/api/export-library")
 def export_library():
     import base64

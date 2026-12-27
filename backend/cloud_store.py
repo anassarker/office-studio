@@ -16,24 +16,26 @@ def init():
     _query("CREATE TABLE IF NOT EXISTS cloud_products(name TEXT PRIMARY KEY,data TEXT)")
     _query("CREATE TABLE IF NOT EXISTS cloud_images(id TEXT PRIMARY KEY,product_name TEXT,data TEXT)")
     return True
-def push():
+def push(limit=300):
     if not enabled(): return False
     with _lock:
         init()
         products=db.rows("SELECT * FROM products")
-        if not products: return False
+        if not products: return {'pushed_images':0}
         for p in products:
             data=json.dumps({k:p[k] for k in ("name","category","description","specs","brand","model","manufacturer","origin")})
             _query("INSERT INTO cloud_products(name,data) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET data=excluded.data",[p["name"],data])
         names={p["id"]:p["name"] for p in products}
         existing={r["id"] for r in _query("SELECT id FROM cloud_images")}
+        done=0
         for im in db.rows("SELECT * FROM product_images"):
+            if done>=limit: break
             if im["id"] in existing: continue
             if os.path.exists(im["stored_path"]) and os.path.getsize(im["stored_path"])<1400000:
                 _query("INSERT INTO cloud_images(id,product_name,data) VALUES(?,?,?) ON CONFLICT(id) DO NOTHING",
                        [im["id"],names.get(im["product_id"]),
-                        base64.b64encode(open(im["stored_path"],"rb").read()).decode()])
-        return True
+                        base64.b64encode(open(im["stored_path"],"rb").read()).decode()]); done+=1
+        return {"pushed_images":done,"cloud_images":len(existing)+done}
 def pull():
     if not enabled(): return 0
     if db.row("SELECT COUNT(*) c FROM products")["c"]>0: return 0
