@@ -747,7 +747,11 @@ async function autoRestore(){try{
    status('💾 Browser backup theke item/chhobi restore hochhe…');
    await api('/api/import-library',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify(backup)});
-   status('✅ '+backup.products.length+' item + '+backup.images.length+' chhobi restore hoyeche');
+   status('✅ '+backup.products.length+' item + '+backup.images.length+' chhobi restore hoyeche — cloud-e save hochhe…');
+   (async()=>{for(let i=0;i<20;i++){try{const r=await api('/api/cloud-push',{method:'POST'});
+     if(!r.pushed_images){status('☁️ Cloud-e save complete — ekhon update holeo muchbe na');break}
+     status('☁️ Cloud-e save hochhe: '+r.cloud_images+' chhobi…')}
+     catch(e){await new Promise(x=>setTimeout(x,5000))}}})();
    if(current==='dashboard')VIEWS.dashboard()}}
 }catch(e){}finally{_restoreDone=true}}
 setTimeout(autoRestore,1500);
