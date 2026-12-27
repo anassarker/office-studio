@@ -717,17 +717,34 @@ async function idbSet(k,v){const db=await idb();return new Promise(res=>{
 async function idbGet(k){const db=await idb();return new Promise(res=>{
  const rq=db.transaction('kv').objectStore('kv').get(k);
  rq.onsuccess=()=>res(rq.result);rq.onerror=()=>res(null)})}
-async function autoBackup(){try{const d=await api('/api/export-library');
- if(d.products.length)await idbSet('library',d)}catch(e){}}
-async function autoRestore(){try{
- const backup=await idbGet('library');if(!backup||!backup.products?.length)return;
+/* Guards added 2026-12-27 after uploads kept wiping the library:
+   1) NEVER overwrite a bigger browser backup with a smaller server library
+      (a wiped/restarted server used to replace the good backup).
+   2) Check the cheap dashboard counts first; only run the heavy full
+      export (every image, base64) when counts actually changed, instead
+      of every 60s — that export itself could OOM the free server. */
+let _restoreDone=false,_lastBackupKey='';
+async function autoBackup(force){try{
+ if(!_restoreDone&&!force)return;
  const dash=await api('/api/dashboard');
- if(dash.products<backup.products.length){
-  status('💾 Browser backup theke item/chhobi restore hochhe…');
-  await api('/api/import-library',{method:'POST',headers:{'Content-Type':'application/json'},
-   body:JSON.stringify(backup)});
-  status('✅ '+backup.products.length+' item + '+backup.images.length+' chhobi restore hoyeche');
-  if(current==='dashboard')VIEWS.dashboard()}
+ const key=dash.products+'/'+dash.images;
+ if(!force&&key===_lastBackupKey)return;
+ const existing=await idbGet('library');
+ if(existing?.products?.length&&dash.products<existing.products.length)return;
+ const d=await api('/api/export-library');
+ if(d.products.length&&(!existing?.products?.length||d.products.length>=existing.products.length)){
+  await idbSet('library',d);_lastBackupKey=key}
 }catch(e){}}
+async function autoRestore(){try{
+ const backup=await idbGet('library');
+ if(backup?.products?.length){
+  const dash=await api('/api/dashboard');
+  if(dash.products<backup.products.length){
+   status('💾 Browser backup theke item/chhobi restore hochhe…');
+   await api('/api/import-library',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(backup)});
+   status('✅ '+backup.products.length+' item + '+backup.images.length+' chhobi restore hoyeche');
+   if(current==='dashboard')VIEWS.dashboard()}}
+}catch(e){}finally{_restoreDone=true}}
 setTimeout(autoRestore,1500);
 setInterval(autoBackup,60000);
