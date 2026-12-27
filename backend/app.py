@@ -524,6 +524,10 @@ def office_download(path:str):
     full=os.path.join(db.STORAGE,"generated",os.path.basename(path))
     if not os.path.exists(full): raise HTTPException(404,"File not found (may have been cleaned)")
     return FileResponse(full,filename=os.path.basename(path).split("_",1)[-1])
+@app.post("/api/cloud-push")
+def cloud_push():
+    threading.Thread(target=lambda: cloud_store.push(),daemon=True).start()
+    return {"ok":True,"enabled":cloud_store.enabled()}
 @app.get("/api/export-library")
 def export_library():
     import base64
